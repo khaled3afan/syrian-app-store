@@ -350,6 +350,8 @@ export default function App() {
     if(status==='approved'){
       const allowed={}
       for(const key of ['tagline','description','icon_url','website_url','category_id']) if(Object.prototype.hasOwnProperty.call(item.payload||{},key)) allowed[key]=item.payload[key]
+      const {data:app}=await supabase.from('apps').select('status').eq('id',item.app_id).maybeSingle()
+      if(app?.status==='rejected') { allowed.status='pending'; allowed.rejection_reason=null }
       const result=await supabase.from('apps').update(allowed).eq('id',item.app_id)
       error=result.error
     }

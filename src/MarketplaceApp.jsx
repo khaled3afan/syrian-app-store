@@ -413,6 +413,7 @@ export default function App() {
     ])
     const platformDraft={android:{enabled:false,store_url:''},ios:{enabled:false,store_url:''},web:{enabled:false,website_url:''}}
     ;(links||[]).forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
+    setMediaImportUrl((links||[]).find(link=>link.store_url)?.store_url||'')
     setAdminEdit({id:app.id,name:app.name,tagline:app.tagline||'',description:app.description||'',category_ids:(cats||[]).map(x=>x.category_id),icon_url:app.icon_url||'',website_url:app.website_url||'',privacy_policy_url:app.privacy_policy_url||'',original_developer_name:app.original_developer_name||'',screenshots_text:(screenshots||[]).map(x=>x.image_url).join('\n'),platforms:platformDraft})
   }
 

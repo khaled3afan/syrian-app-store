@@ -643,6 +643,14 @@ export default function App() {
     </main>}
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
+    <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
+      <a className={route==='home'?'active':''} href="#/"><span>⌂</span><small>الرئيسية</small></a>
+      <a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories"><span>▦</span><small>التصنيفات</small></a>
+      <a href="#/" onClick={()=>window.scrollTo({top:0,behavior:'smooth'})}><span>⌕</span><small>بحث</small></a>
+      <a className={route==='developer'?'active':''} href="#/developer"><span>♙</span><small>للمطورين</small></a>
+      {session?<a href="#/dashboard"><span>◉</span><small>حسابي</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><span>◉</span><small>حسابي</small></button>}
+    </nav>
+
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>
       {authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary">حفظ كلمة المرور</button></form></>:
       authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary">إرسال رابط الاستعادة</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:

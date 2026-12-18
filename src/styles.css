@@ -605,7 +605,7 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
 /* Admin workspace: overview, searchable catalog and clearer management queues */
 .admin-overview-grid {
   display:grid;
-  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-columns:repeat(5,minmax(0,1fr));
   gap:12px;
   margin:18px 0 12px;
 }

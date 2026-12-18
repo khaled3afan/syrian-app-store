@@ -245,3 +245,21 @@ update public.apps set original_developer_name = case slug
   when 'dealio-syria' then 'INNOVEEV MENA - FZCO'
   else original_developer_name end
 where slug in ('civil-affairs-syria','syria-cash','bayan-ai','dealio-syria');
+
+-- Developers must use reviewed change requests for edits to already-published apps.
+drop policy if exists apps_submitter_update_pending on public.apps;
+
+-- Cover the foreign keys used by RLS joins and admin review queues.
+create index if not exists apps_developer_id_idx on public.apps(developer_id);
+create index if not exists apps_submitted_by_idx on public.apps(submitted_by);
+create index if not exists app_download_sources_created_by_idx on public.app_download_sources(created_by);
+create index if not exists app_change_requests_app_id_idx on public.app_change_requests(app_id);
+create index if not exists app_change_requests_developer_id_idx on public.app_change_requests(developer_id);
+create index if not exists app_change_requests_submitted_by_idx on public.app_change_requests(submitted_by);
+create index if not exists app_transfer_requests_developer_id_idx on public.app_transfer_requests(developer_id);
+create index if not exists app_transfer_requests_requested_by_idx on public.app_transfer_requests(requested_by);
+create index if not exists app_download_events_source_id_idx on public.app_download_events(source_id);
+create index if not exists app_reports_app_id_idx on public.app_reports(app_id);
+create index if not exists app_reports_reporter_id_idx on public.app_reports(reporter_id);
+create index if not exists app_versions_created_by_idx on public.app_versions(created_by);
+create index if not exists favorites_app_id_idx on public.favorites(app_id);

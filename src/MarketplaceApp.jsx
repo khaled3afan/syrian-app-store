@@ -419,13 +419,22 @@ export default function App() {
   }
   async function openDownload(app,platform,source) {
     let url=source?.external_url||null
-    if(source?.storage_path) url=supabase.storage.from('app-files').getPublicUrl(source.storage_path).data.publicUrl
-    if(!url){
-      const p=(app.app_platforms||[]).find(x=>x.platform===platform)
-      url=p?.store_url||p?.website_url||null
+    if(source?.storage_path){
+      const popup=window.open('about:blank','_blank')
+      if(popup) popup.opener=null
+      const {data,error}=await supabase.storage.from('app-files').createSignedUrl(source.storage_path,3600)
+      if(error||!data?.signedUrl){popup?.close();setMessage('تعذر إنشاء رابط تنزيل آمن للملف.');return}
+      url=data.signedUrl
+      if(popup) popup.location.href=url
+      else location.href=url
+    }else{
+      if(!url){
+        const p=(app.app_platforms||[]).find(x=>x.platform===platform)
+        url=p?.store_url||p?.website_url||null
+      }
+      if(!url)return
+      window.open(url,'_blank','noopener,noreferrer')
     }
-    if(!url)return
-    window.open(url,'_blank','noopener,noreferrer')
     await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
     refreshCatalog()
   }

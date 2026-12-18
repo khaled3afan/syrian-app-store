@@ -53,7 +53,7 @@ export default function App() {
   const [loading,setLoading] = useState(true)
   const [query,setQuery] = useState('')
   const [category,setCategory] = useState('all')
-  const [route,setRoute] = useState(location.hash.replace(/^#\/?/, '') || 'home')
+  const [route,setRoute] = useState(/(?:^|[&#?])type=recovery(?:&|$)/i.test(location.hash+location.search) ? 'reset-password' : (location.hash.replace(/^#\/?/, '') || 'home'))
   const [detail,setDetail] = useState(null)
   const [publicDeveloper,setPublicDeveloper] = useState(null)
   const [message,setMessage] = useState('')

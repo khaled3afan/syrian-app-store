@@ -8,7 +8,7 @@ const defaults = [
 ]
 const platformNames = { android:'Android', ios:'Apple', web:'موقع ويب' }
 const blankForm = () => ({
-  name:'', tagline:'', description:'', category_id:'', icon_url:'', website_url:'',
+  name:'', tagline:'', description:'', category_id:'', category_ids:[], icon_url:'', website_url:'',
   original_developer_name:'', version_name:'1.0', release_notes:'', apk_url:'', apk_file:null,
   platforms:{
     android:{enabled:true,store_url:''},
@@ -93,13 +93,13 @@ export default function App() {
     setLoading(true)
     const [c,a,d,p,e] = await Promise.all([
       supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
-      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
+      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*),app_categories(category_id,category:categories(id,name_ar,slug,icon))').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
       supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
       supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
       supabase.from('app_download_events').select('app_id')
     ])
     if (!c.error) setCategories(c.data || [])
-    if (!a.error) setApps(a.data || [])
+    if (!a.error) setApps((a.data || []).map(app=>({...app,categories:(app.app_categories||[]).map(x=>x.category).filter(Boolean),category_ids:(app.app_categories||[]).map(x=>x.category_id)})))
     if (!d.error) setDevelopers(d.data || [])
     if (!p.error) setPromotions(p.data || [])
     if (!e.error) setDownloadEvents(e.data || [])
@@ -187,6 +187,19 @@ export default function App() {
   },[query,apps,categoriesView,developers])
 
   const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0).slice(0,6):[],[apps,eventCounts,downloadEvents])
+  const homeSections = useMemo(()=>{
+    const used=new Set(); const sections=[]
+    const add=(key,title,subtitle,items)=>{const unique=(items||[]).filter(app=>!used.has(app.id)).slice(0,6);unique.forEach(app=>used.add(app.id));if(unique.length)sections.push({key,title,subtitle,items:unique})}
+    const government=categoriesView.find(c=>c.slug==='government'||c.name_ar.includes('حكومي'))
+    const communication=categoriesView.find(c=>c.slug==='communication'||c.name_ar.includes('اتصالات'))
+    if(government)add('government','تطبيقات حكومية','الخدمات والمنصات الرسمية',apps.filter(a=>(a.category_ids||[]).includes(government.id)||a.category_id===government.id))
+    add('popular','الأكثر تحميلاً','بحسب عمليات التنزيل المسجلة فعلياً',popularApps)
+    if(communication)add('communication','تطبيقات الاتصالات والشبكة','الاتصالات والخدمات الرقمية',apps.filter(a=>(a.category_ids||[]).includes(communication.id)||a.category_id===communication.id))
+    categoriesView.filter(c=>c.id!==government?.id&&c.id!==communication?.id).forEach(c=>add(c.slug,c.name_ar,'تطبيقات ضمن هذا المجال',apps.filter(a=>(a.category_ids||[]).includes(c.id)||a.category_id===c.id)))
+    add('new','أُضيفت حديثاً','أحدث التطبيقات المنشورة',newApps)
+    add('recommended','ترشيحات المتجر','اختيارات إدارة المتجر',promotedApps)
+    return sections
+  },[apps,categoriesView,popularApps,newApps,promotedApps])
   const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
   const trendingApps = useMemo(()=>{
     const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
@@ -246,7 +259,7 @@ export default function App() {
     const status=isAdmin?'published':'pending'
     const appPayload={
       name:form.name.trim(),slug:slug(form.name)+'-'+Math.random().toString(36).slice(2,7),
-      tagline:form.tagline.trim()||null,description:form.description.trim(),category_id:form.category_id||null,
+      tagline:form.tagline.trim()||null,description:form.description.trim(),category_id:form.category_ids?.[0]||form.category_id||null,
       platform:selected.length>1?'multi':selected[0],icon_url:form.icon_url.trim()||null,
       website_url:form.platforms.web.enabled?form.platforms.web.website_url.trim():(form.website_url.trim()||null),
       developer_id:isAdmin?null:developer.id,submitted_by:session.user.id,status,
@@ -255,6 +268,10 @@ export default function App() {
     }
     const {data:created,error}=await supabase.from('apps').insert(appPayload).select().single()
     if(error){setMessage('تعذر إنشاء التطبيق: '+error.message);return}
+    if(form.category_ids?.length){
+      const {error:categoryError}=await supabase.from('app_categories').insert(form.category_ids.map(category_id=>({app_id:created.id,category_id})))
+      if(categoryError){setMessage('تم إنشاء التطبيق، لكن تعذر حفظ التصنيفات: '+categoryError.message);return}
+    }
     const platformRows=selected.map(platform=>({
       app_id:created.id,platform,
       store_url:platform==='web'?null:(form.platforms[platform].store_url.trim()||null),
@@ -373,12 +390,35 @@ export default function App() {
     await refreshCatalog();await refreshAdmin()
   }
 
+  async function openAdminEdit(app) {
+    const [{data:screenshots},{data:links},{data:cats}] = await Promise.all([
+      supabase.from('app_screenshots').select('image_url,sort_order').eq('app_id',app.id).order('sort_order'),
+      supabase.from('app_platforms').select('platform,store_url,website_url').eq('app_id',app.id),
+      supabase.from('app_categories').select('category_id').eq('app_id',app.id)
+    ])
+    const platformDraft={android:{enabled:false,store_url:''},ios:{enabled:false,store_url:''},web:{enabled:false,website_url:''}}
+    ;(links||[]).forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
+    setAdminEdit({id:app.id,name:app.name,tagline:app.tagline||'',description:app.description||'',category_ids:(cats||[]).map(x=>x.category_id),icon_url:app.icon_url||'',website_url:app.website_url||'',privacy_policy_url:app.privacy_policy_url||'',original_developer_name:app.original_developer_name||'',screenshots_text:(screenshots||[]).map(x=>x.image_url).join('\\n'),platforms:platformDraft})
+  }
+
   async function saveAdminEdit(e) {
     e.preventDefault()
-    const {id,...values}=adminEdit
-    const {error}=await supabase.from('apps').update({...values,category_id:values.category_id||null}).eq('id',id)
-    setMessage(error?'تعذر حفظ التعديلات: '+error.message:'تم تحديث بيانات التطبيق.')
-    if(!error){setAdminEdit(null);await refreshCatalog()}
+    const {id,category_ids,screenshots_text,platforms,...values}=adminEdit
+    const {error}=await supabase.from('apps').update({...values,category_id:(category_ids||[])[0]||null}).eq('id',id)
+    if(error){setMessage('تعذر حفظ بيانات التطبيق: '+error.message);return}
+    const {error:catDeleteError}=await supabase.from('app_categories').delete().eq('app_id',id)
+    if(catDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث التصنيفات: '+catDeleteError.message);return}
+    if(category_ids?.length){const {error:catError}=await supabase.from('app_categories').insert(category_ids.map(category_id=>({app_id:id,category_id})));if(catError){setMessage('تعذر حفظ التصنيفات: '+catError.message);return}}
+    const {error:platformDeleteError}=await supabase.from('app_platforms').delete().eq('app_id',id)
+    if(platformDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث المنصات: '+platformDeleteError.message);return}
+    const platformRows=Object.entries(platforms||{}).filter(([,v])=>v.enabled).map(([platform,v])=>({app_id:id,platform,store_url:platform==='web'?null:(v.store_url||'').trim()||null,website_url:platform==='web'?(v.website_url||'').trim()||null:null}))
+    if(platformRows.length){const {error:platformError}=await supabase.from('app_platforms').insert(platformRows);if(platformError){setMessage('تعذر حفظ روابط المنصات: '+platformError.message);return}}
+    const {error:shotDeleteError}=await supabase.from('app_screenshots').delete().eq('app_id',id)
+    if(shotDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث الصور: '+shotDeleteError.message);return}
+    const screenshotRows=(screenshots_text||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean).map((image_url,i)=>({app_id:id,image_url,alt_text:values.name,sort_order:i}))
+    if(screenshotRows.length){const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotRows);if(shotError){setMessage('تعذر حفظ الصور: '+shotError.message);return}}
+    setMessage('تم تحديث بيانات التطبيق وتصنيفاته وصوره وروابط منصاته.')
+    setAdminEdit(null);await refreshCatalog()
   }
   async function archiveApp(id) {
     if(!confirm('هل تريد أرشفة هذا التطبيق؟ لن يظهر للزوار ولن تُحذف بياناته.'))return
@@ -451,7 +491,7 @@ export default function App() {
 
   async function signOut(){await supabase.auth.signOut();location.hash='/'}
   const selectedCategory=route.startsWith('category/')?route.slice('category/'.length):category
-  const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory)
+  const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory||a.categories?.some(c=>c.slug===selectedCategory))
   const developerApps=route.startsWith('developer-profile/')&&publicDeveloper?apps.filter(a=>a.developer_id===publicDeveloper.id):[]
   const publisherApps=apps.filter(a=>a.listing_source==='admin')
   const relatedApps=detail?apps.filter(a=>a.id!==detail.id&&a.category_id===detail.category_id).slice(0,4):[]
@@ -476,10 +516,7 @@ export default function App() {
       </section>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
       {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>
-        <AppSection title="التطبيقات الرائجة" subtitle="اختيارات تبرزها إدارة المتجر" items={trendingApps} layout="shelf"/>
-        <AppSection title="الأكثر تحميلاً" subtitle="بحسب ضغطات التنزيل المسجلة" items={popularApps}/>
-        <AppSection title="أُضيفت حديثاً" subtitle="آخر التطبيقات المنشورة" items={newApps} layout="shelf"/>
-        <AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={promotedApps}/>
+        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items}/>)}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}
       <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
@@ -522,7 +559,7 @@ export default function App() {
       <label>اسم التطبيق<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
       <label>وصف مختصر<input value={form.tagline} onChange={e=>setForm({...form,tagline:e.target.value})}/></label>
       <label>الوصف الكامل<textarea required rows="4" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>
-      <label>التصنيف<select required value={form.category_id} onChange={e=>setForm({...form,category_id:e.target.value})}><option value="">اختر التصنيف</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></label>
+      <div className="category-multi"><b>تصنيفات التطبيق</b><small>يمكن اختيار أكثر من تصنيف.</small><div>{categories.map(c=><label key={c.id}><input type="checkbox" checked={(form.category_ids||[]).includes(c.id)} onChange={e=>setForm({...form,category_ids:e.target.checked?[...(form.category_ids||[]),c.id]:(form.category_ids||[]).filter(id=>id!==c.id)})}/><span>{c.icon} {c.name_ar}</span></label>)}</div></div>
       <label>رابط الأيقونة<input type="url" value={form.icon_url} onChange={e=>setForm({...form,icon_url:e.target.value})}/></label>
       {isAdmin&&<label>اسم المطور الحقيقي (معلومة فقط، غير قابلة للضغط)<input value={form.original_developer_name} onChange={e=>setForm({...form,original_developer_name:e.target.value})}/></label>}
       <div className="platform-picker"><b>المنصات المتاحة</b><p>اختر منصة واحدة أو أكثر، وستظهر حقولها.</p>
@@ -559,7 +596,7 @@ export default function App() {
       <section className="panel admin-panel"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">التطبيقات الرائجة</option><option value="promoted">تطبيقات ننصحك بها</option></select></label></div><button className="primary" onClick={setPromotion}>إضافة إلى القسم</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{p.placement==='trending'?'رائج':'ترشيح الإدارة'}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
       <section className="panel admin-panel"><b>البلاغات ({adminData.reports.length})</b>{adminData.reports.map(r=><div className="review-row" key={r.id}><div><strong>{r.app?.name||'تطبيق'}</strong><small>{r.reason} · {r.details||'دون تفاصيل'}</small></div><div className="review-actions"><button className="approve" onClick={()=>updateReport(r.id,'resolved')}>تم الحل</button><button className="reject" onClick={()=>updateReport(r.id,'dismissed')}>إغلاق</button></div></div>)}{!adminData.reports.length&&<p>لا توجد بلاغات مفتوحة.</p>}</section>
       <section className="panel admin-panel"><b>إدارة التصنيفات</b><form className="form form-row" onSubmit={createCategory}><label>اسم التصنيف<input required value={categoryForm.name_ar} onChange={e=>setCategoryForm({...categoryForm,name_ar:e.target.value})}/></label><label>الأيقونة<input value={categoryForm.icon} onChange={e=>setCategoryForm({...categoryForm,icon:e.target.value})}/></label><button className="primary">إضافة تصنيف</button></form><div className="category-admin-list">{categories.map(c=><span key={c.id}>{c.icon} {c.name_ar}</span>)}</div></section>
-      <section className="panel admin-panel"><b>جميع التطبيقات ({apps.length})</b>{adminEdit&&<form className="form inline-form" onSubmit={saveAdminEdit}><b>تعديل بيانات التطبيق</b><label>اسم التطبيق<input required value={adminEdit.name} onChange={e=>setAdminEdit({...adminEdit,name:e.target.value})}/></label><label>الوصف المختصر<input value={adminEdit.tagline||''} onChange={e=>setAdminEdit({...adminEdit,tagline:e.target.value})}/></label><label>الوصف الكامل<textarea value={adminEdit.description||''} onChange={e=>setAdminEdit({...adminEdit,description:e.target.value})}/></label><label>التصنيف<select value={adminEdit.category_id||''} onChange={e=>setAdminEdit({...adminEdit,category_id:e.target.value})}><option value="">بدون تصنيف</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></label><label>اسم المطور الحقيقي<input value={adminEdit.original_developer_name||''} onChange={e=>setAdminEdit({...adminEdit,original_developer_name:e.target.value})}/></label><div className="review-actions"><button className="approve">حفظ التعديلات</button><button type="button" className="reject" onClick={()=>setAdminEdit(null)}>إلغاء</button></div></form>}{apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':'رفع مطور'} · منشور</small></div><div className="review-actions"><a className="secondary" href={'#/app/'+a.slug}>عرض</a><button className="approve" onClick={()=>setAdminEdit({id:a.id,name:a.name,tagline:a.tagline||'',description:a.description||'',category_id:a.category_id||'',original_developer_name:a.original_developer_name||''})}>تعديل</button><button className="reject" onClick={()=>archiveApp(a.id)}>أرشفة</button></div></div>)}</section>
+      <section className="panel admin-panel"><b>جميع التطبيقات ({apps.length})</b>{adminEdit&&<form className="form inline-form editor-form" onSubmit={saveAdminEdit}><b>محرر بيانات التطبيق الكامل</b><div className="editor-grid"><label>اسم التطبيق<input required value={adminEdit.name} onChange={e=>setAdminEdit({...adminEdit,name:e.target.value})}/></label><label>وصف مختصر<input value={adminEdit.tagline||''} onChange={e=>setAdminEdit({...adminEdit,tagline:e.target.value})}/></label></div><label>الوصف الكامل<textarea rows="5" value={adminEdit.description||''} onChange={e=>setAdminEdit({...adminEdit,description:e.target.value})}/></label><label>رابط أيقونة التطبيق<input type="url" dir="ltr" placeholder="https://..." value={adminEdit.icon_url||''} onChange={e=>setAdminEdit({...adminEdit,icon_url:e.target.value})}/></label>{adminEdit.icon_url&&<div className="editor-preview"><img src={adminEdit.icon_url} alt="معاينة الأيقونة"/><small>معاينة الأيقونة</small></div>}<label>روابط صور/لقطات الشاشة (رابط واحد في كل سطر)<textarea rows="4" dir="ltr" placeholder="https://image-1.jpg&#10;https://image-2.jpg" value={adminEdit.screenshots_text||''} onChange={e=>setAdminEdit({...adminEdit,screenshots_text:e.target.value})}/></label><div className="category-multi"><b>تصنيفات التطبيق</b><small>اختر كل التصنيفات المناسبة.</small><div>{categories.map(c=><label key={c.id}><input type="checkbox" checked={(adminEdit.category_ids||[]).includes(c.id)} onChange={e=>setAdminEdit({...adminEdit,category_ids:e.target.checked?[...(adminEdit.category_ids||[]),c.id]:(adminEdit.category_ids||[]).filter(id=>id!==c.id)})}/><span>{c.icon} {c.name_ar}</span></label>)}</div></div><div className="platform-editor"><b>المنصات وروابطها</b>{Object.keys(platformNames).map(platform=><div key={platform}><label className="platform-check"><input type="checkbox" checked={adminEdit.platforms[platform].enabled} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],enabled:e.target.checked}}})}/><span>{platformNames[platform]}</span></label>{adminEdit.platforms[platform].enabled&&<input dir="ltr" type="url" placeholder={platform==='android'?'رابط Google Play':platform==='ios'?'رابط App Store':'رابط الموقع'} value={platform==='web'?adminEdit.platforms[platform].website_url:adminEdit.platforms[platform].store_url} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],[platform==='web'?'website_url':'store_url']:e.target.value}}})}/>}</div>)}</div><div className="editor-grid"><label>الموقع الرسمي<input type="url" dir="ltr" value={adminEdit.website_url||''} onChange={e=>setAdminEdit({...adminEdit,website_url:e.target.value})}/></label><label>سياسة الخصوصية<input type="url" dir="ltr" value={adminEdit.privacy_policy_url||''} onChange={e=>setAdminEdit({...adminEdit,privacy_policy_url:e.target.value})}/></label></div><label>اسم المطور الحقيقي<input value={adminEdit.original_developer_name||''} onChange={e=>setAdminEdit({...adminEdit,original_developer_name:e.target.value})}/></label><div className="review-actions"><button className="approve">حفظ جميع التعديلات</button><button type="button" className="reject" onClick={()=>setAdminEdit(null)}>إلغاء</button></div></form>}{apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':'رفع مطور'} · منشور</small></div><div className="review-actions"><a className="secondary" href={'#/app/'+a.slug}>عرض</a><button className="approve" onClick={()=>openAdminEdit(a)}>تعديل</button><button className="reject" onClick={()=>archiveApp(a.id)}>أرشفة</button></div></div>)}</section>
       {message&&<p className="message">{message}</p>}
     </>}</main>}
 

@@ -235,3 +235,13 @@ join lateral (
   order by created_at desc limit 1
 ) v on true
 on conflict(app_id,platform) do update set store_url=excluded.store_url,website_url=excluded.website_url;
+
+-- Existing listings were added by the store administrator. Keep the original
+-- developer as informational text only; it is not a clickable developer profile.
+update public.apps set original_developer_name = case slug
+  when 'civil-affairs-syria' then 'MOFA SY'
+  when 'syria-cash' then 'إرتقاء سوفت'
+  when 'bayan-ai' then 'سيريتل / aixplain'
+  when 'dealio-syria' then 'INNOVEEV MENA - FZCO'
+  else original_developer_name end
+where slug in ('civil-affairs-syria','syria-cash','bayan-ai','dealio-syria');

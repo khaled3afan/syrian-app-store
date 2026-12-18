@@ -564,3 +564,39 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
     padding:4px 15px;
   }
 }
+
+
+/* Varied discovery layouts inspired by app-store browsing */
+.app-compact-grid {
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:9px;
+}
+.app-compact-grid .app-card {
+  min-height:112px;
+  padding:10px 7px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  text-align:center;
+}
+.app-compact-grid .app-icon { width:48px;height:48px;border-radius:14px; }
+.app-compact-grid .app-info { width:100%;flex:0 1 auto; }
+.app-compact-grid .app-info b { font-size:11px; }
+.app-compact-grid .app-info small { font-size:9px; }
+.app-compact-grid .arrow { display:none; }
+.app-shelf { scroll-padding-inline:12px; }
+.app-shelf .app-card { min-height:90px; }
+@media(max-width:800px) {
+  .app-compact-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:580px) {
+  .app-compact-grid { grid-template-columns:repeat(3,minmax(0,1fr));gap:7px; }
+  .app-compact-grid .app-card { min-height:106px;padding:8px 5px; }
+  .app-compact-grid .app-icon { width:44px;height:44px; }
+  .app-compact-grid .app-info b { font-size:10px; }
+  .app-compact-grid .app-info small { font-size:9px; }
+  .mobile-store-nav { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

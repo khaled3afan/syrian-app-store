@@ -263,3 +263,12 @@ create index if not exists app_reports_app_id_idx on public.app_reports(app_id);
 create index if not exists app_reports_reporter_id_idx on public.app_reports(reporter_id);
 create index if not exists app_versions_created_by_idx on public.app_versions(created_by);
 create index if not exists favorites_app_id_idx on public.favorites(app_id);
+
+-- Developers may submit only their own listings; the source label cannot be forged.
+drop policy if exists apps_submitter_insert on public.apps;
+create policy apps_submitter_insert on public.apps for insert to authenticated
+with check (
+  submitted_by=(select auth.uid()) and status='pending' and listing_source='developer'
+  and developer_id is not null
+  and exists(select 1 from public.developers d where d.id=developer_id and d.user_id=(select auth.uid()) and d.status='approved')
+);

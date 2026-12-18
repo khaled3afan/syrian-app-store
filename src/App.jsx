@@ -15,6 +15,8 @@ export default function App() {
   const [session,setSession] = useState(null)
   const [profile,setProfile] = useState(null)
   const [developer,setDeveloper] = useState(null)
+  const [pendingApps,setPendingApps] = useState([])
+  const [pendingDevelopers,setPendingDevelopers] = useState([])
   const [loading,setLoading] = useState(true)
   const [query,setQuery] = useState('')
   const [category,setCategory] = useState('all')
@@ -41,6 +43,16 @@ export default function App() {
     setLoading(false)
   }
 
+  async function refreshAdmin() {
+    if (!supabase || !isAdmin) return
+    const [a,d] = await Promise.all([
+      supabase.from('apps').select('id,name,tagline,created_at,developer:developers(organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('developers').select('id,organization_name,website_url,description,created_at').eq('status','pending').order('created_at')
+    ])
+    setPendingApps(a.data || [])
+    setPendingDevelopers(d.data || [])
+  }
+
   async function loadProfile(user) {
     if (!user || !supabase) { setProfile(null); setDeveloper(null); return }
     const [p,d] = await Promise.all([
@@ -64,6 +76,8 @@ export default function App() {
     })
     return () => subscription.unsubscribe()
   }, [])
+
+  useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
 
   useEffect(() => {
     const sync = () => {
@@ -129,7 +143,8 @@ export default function App() {
     if (!error) {
       await supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id)
       setMessage('تم نشر التطبيق.')
-      refreshCatalog()
+      setPendingApps(items => items.filter(item => item.id !== id))
+      refreshCatalog(); refreshAdmin()
     } else setMessage(error.message)
   }
 
@@ -138,6 +153,19 @@ export default function App() {
     if (reason === null) return
     const {error} = await supabase.from('apps').update({status:'rejected',rejection_reason:reason,reviewed_at:new Date().toISOString()}).eq('id',id)
     setMessage(error ? error.message : 'تم رفض التطبيق.')
+    setPendingApps(items => items.filter(item => item.id !== id))
+  }
+
+  async function approveDeveloper(id) {
+    const {error} = await supabase.from('developers').update({status:'approved'}).eq('id',id)
+    setMessage(error ? error.message : 'تم اعتماد حساب المطور.')
+    if (!error) refreshAdmin()
+  }
+
+  async function rejectDeveloper(id) {
+    const {error} = await supabase.from('developers').update({status:'rejected'}).eq('id',id)
+    setMessage(error ? error.message : 'تم رفض طلب المطور.')
+    if (!error) refreshAdmin()
   }
 
   async function signOut() { await supabase.auth.signOut(); location.hash = '/' }
@@ -173,7 +201,7 @@ export default function App() {
 
     {route==='submit' && <main className="inner narrow"><div className="page-title"><small>إضافة تطبيق</small><h1>{isAdmin?'إضافة تطبيق جديد':'إرسال تطبيق للمراجعة'}</h1><p>نقبل روابط المصادر الرسمية في النسخة الأولية.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><button className="primary" onClick={()=>setLoginOpen(true)}>تسجيل الدخول</button></div>:!isAdmin&&!isApprovedDeveloper?<div className="panel"><b>حساب مطور معتمد مطلوب</b><a className="primary" href="#/developer">طلب اعتماد مطور</a></div>:<form className="panel form" onSubmit={submitApp}><label>اسم التطبيق<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>وصف مختصر<input value={form.tagline} onChange={e=>setForm({...form,tagline:e.target.value})}/></label><label>الوصف الكامل<textarea required rows="4" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label><div className="form-row"><label>التصنيف<select required value={form.category_id} onChange={e=>setForm({...form,category_id:e.target.value})}><option value="">اختر</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></label><label>المنصة<select value={form.platform} onChange={e=>setForm({...form,platform:e.target.value})}><option value="android">Android</option><option value="ios">iOS</option><option value="web">ويب</option><option value="multi">متعدد</option></select></label></div><label>رابط الأيقونة<input type="url" value={form.icon_url} onChange={e=>setForm({...form,icon_url:e.target.value})}/></label><label>الموقع الرسمي<input type="url" value={form.website_url} onChange={e=>setForm({...form,website_url:e.target.value})}/></label><div className="form-row"><label>الإصدار<input required value={form.version_name} onChange={e=>setForm({...form,version_name:e.target.value})}/></label><label>رابط التنزيل الرسمي<input type="url" required value={form.external_url} onChange={e=>setForm({...form,external_url:e.target.value})}/></label></div><div className="notice">لا تضع روابط APK مجهولة. استخدم Google Play أو الموقع الرسمي للمطور.</div><button className="primary">{isAdmin?'نشر التطبيق':'إرسال للمراجعة'}</button>{message&&<p className="message">{message}</p>}</form>}</main>}
 
-    {route==='admin' && <main className="inner"><div className="page-title"><small>لوحة الإدارة</small><h1>مراجعة طلبات النشر</h1></div>{!isAdmin?<div className="panel">هذه الصفحة للإدارة فقط.</div>:<div className="panel"><b>طلبات قيد المراجعة</b><p>تظهر الطلبات بعد ربط قاعدة البيانات وتحديث القائمة.</p>{message&&<p className="message">{message}</p>}</div>}</main>}
+    {route==='admin' && <main className="inner"><div className="page-title"><small>لوحة الإدارة</small><h1>مراجعة الطلبات</h1><p>اعتماد حسابات المطورين ومراجعة التطبيقات قبل النشر.</p></div>{!isAdmin?<div className="panel">هذه الصفحة للإدارة فقط.</div>:<><section className="panel admin-panel"><b>طلبات اعتماد المطورين ({pendingDevelopers.length})</b>{pendingDevelopers.length===0?<p>لا توجد طلبات مطورين معلقة.</p>:pendingDevelopers.map(d=><div className="review-row" key={d.id}><div><strong>{d.organization_name}</strong><small>{d.website_url || 'لا يوجد موقع'}</small><p>{d.description}</p></div><div className="review-actions"><button className="approve" onClick={()=>approveDeveloper(d.id)}>اعتماد</button><button className="reject" onClick={()=>rejectDeveloper(d.id)}>رفض</button></div></div>)}</section><section className="panel admin-panel"><b>التطبيقات بانتظار المراجعة ({pendingApps.length})</b>{pendingApps.length===0?<p>لا توجد تطبيقات معلقة.</p>:pendingApps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.developer?.organization_name || 'إضافة إدارية'}</small><p>{a.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>approve(a.id)}>قبول ونشر</button><button className="reject" onClick={()=>reject(a.id)}>رفض</button></div></div>)}</section>{message&&<p className="message">{message}</p>}</>}</main>}
 
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وسنرسل رابط دخول آمن.</p>{!isSupabaseConfigured?<div className="notice">سيتم تفعيل الدخول بعد ربط مشروع Supabase.</div>:<form onSubmit={login}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary">إرسال رابط الدخول</button></form>}{message&&<p className="message">{message}</p>}</div></div>}

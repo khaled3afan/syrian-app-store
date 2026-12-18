@@ -322,3 +322,26 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
 @media(max-width:580px){.category-multi>div{grid-template-columns:repeat(2,minmax(0,1fr))}.category-multi label{padding:9px 7px}.category-multi label span{font-size:10px}.editor-grid{grid-template-columns:1fr}.platform-editor>div{grid-template-columns:1fr}.category-discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.category-discovery-grid .app-card{padding:10px;gap:8px}.category-discovery-grid .app-icon{width:42px;height:42px}.category-discovery-grid .app-info b{font-size:12px}.category-discovery-grid .app-info small{font-size:10px}}
 
 .screenshot-editor-preview{display:flex;gap:9px;overflow-x:auto;padding:5px 1px 10px}.screenshot-editor-preview img{height:112px;width:auto;max-width:180px;object-fit:cover;border:1px solid #dce8df;border-radius:9px;background:#fff}
+
+
+/* Distinct app presentation: icon tiles, readable lists and horizontal shelves */
+.app-tile-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.app-tile{min-height:142px;padding:16px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;border-radius:16px;background:linear-gradient(160deg,#fff,#f8fbf8)}
+.app-tile .app-icon{width:66px;height:66px;border-radius:19px;font-size:19px;box-shadow:0 5px 14px #173d2510}
+.app-tile .app-info{flex:0 1 auto;width:100%}
+.app-tile .app-info b{font-size:13px}
+.app-tile .app-info small{font-size:10px;margin-top:5px}
+.app-tile .arrow{display:none}
+.app-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.app-list .app-card{min-height:76px;padding:13px 15px}
+.app-list .app-icon{width:52px;height:52px;border-radius:15px}
+@media(max-width:800px){.app-tile-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:580px){
+  .app-tile-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .app-tile{min-height:126px;padding:12px 6px;gap:8px;border-radius:13px}
+  .app-tile .app-icon{width:58px;height:58px;border-radius:16px}
+  .app-tile .app-info b{font-size:12px}
+  .app-tile .app-info small{font-size:10px;white-space:normal;line-height:1.45;max-height:30px}
+  .app-list{grid-template-columns:1fr;gap:9px}
+  .app-list .app-card{min-height:76px}
+}

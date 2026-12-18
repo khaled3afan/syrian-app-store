@@ -398,7 +398,7 @@ export default function App() {
     ])
     const platformDraft={android:{enabled:false,store_url:''},ios:{enabled:false,store_url:''},web:{enabled:false,website_url:''}}
     ;(links||[]).forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
-    setAdminEdit({id:app.id,name:app.name,tagline:app.tagline||'',description:app.description||'',category_ids:(cats||[]).map(x=>x.category_id),icon_url:app.icon_url||'',website_url:app.website_url||'',privacy_policy_url:app.privacy_policy_url||'',original_developer_name:app.original_developer_name||'',screenshots_text:(screenshots||[]).map(x=>x.image_url).join('\\n'),platforms:platformDraft})
+    setAdminEdit({id:app.id,name:app.name,tagline:app.tagline||'',description:app.description||'',category_ids:(cats||[]).map(x=>x.category_id),icon_url:app.icon_url||'',website_url:app.website_url||'',privacy_policy_url:app.privacy_policy_url||'',original_developer_name:app.original_developer_name||'',screenshots_text:(screenshots||[]).map(x=>x.image_url).join('\n'),platforms:platformDraft})
   }
 
   async function saveAdminEdit(e) {
@@ -415,7 +415,7 @@ export default function App() {
     if(platformRows.length){const {error:platformError}=await supabase.from('app_platforms').insert(platformRows);if(platformError){setMessage('تعذر حفظ روابط المنصات: '+platformError.message);return}}
     const {error:shotDeleteError}=await supabase.from('app_screenshots').delete().eq('app_id',id)
     if(shotDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث الصور: '+shotDeleteError.message);return}
-    const screenshotRows=(screenshots_text||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean).map((image_url,i)=>({app_id:id,image_url,alt_text:values.name,sort_order:i}))
+    const screenshotRows=(screenshots_text||'') .split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((image_url,i)=>({app_id:id,image_url,alt_text:values.name,sort_order:i}))
     if(screenshotRows.length){const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotRows);if(shotError){setMessage('تعذر حفظ الصور: '+shotError.message);return}}
     setMessage('تم تحديث بيانات التطبيق وتصنيفاته وصوره وروابط منصاته.')
     setAdminEdit(null);await refreshCatalog()

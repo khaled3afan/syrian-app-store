@@ -300,3 +300,23 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   .stats-grid small{font-size:10px}
   .category-page{grid-template-columns:repeat(2,1fr)}
 }
+
+
+/* Rich category discovery and full app editor */
+.category-discovery-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.category-multi,.platform-editor{border:1px solid #dce8df;border-radius:12px;padding:14px;background:#fbfdfb;display:grid;gap:10px}
+.category-multi>b,.platform-editor>b{font-size:13px;color:#315b43}
+.category-multi>small{font-size:11px;color:#819087}
+.category-multi>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.category-multi label{display:flex!important;align-items:center;gap:8px!important;padding:9px 10px;border:1px solid #e3ebe5;border-radius:9px;background:#fff;font-size:11px!important}
+.category-multi input[type=checkbox],.platform-editor input[type=checkbox]{width:17px!important;height:17px;min-height:17px!important;accent-color:#1d5742;flex:0 0 auto}
+.category-multi label span{font-size:11px;color:#42594a}
+.editor-form{padding:18px;background:#f9fcf9;border:1px solid #dce8df;border-radius:13px}
+.editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.editor-preview{display:flex;align-items:center;gap:10px;color:#819087;font-size:11px}
+.editor-preview img{width:64px;height:64px;border-radius:13px;object-fit:cover;border:1px solid #dce8df;background:#fff}
+.platform-editor>div{display:grid;grid-template-columns:140px 1fr;align-items:center;gap:10px;border-top:1px solid #e8eee9;padding-top:9px}
+.platform-editor .platform-check{border:0;padding:0}
+.platform-editor input[type=url]{width:100%;border:1px solid #dce5de;border-radius:8px;padding:10px;font-size:12px;direction:ltr}
+@media(max-width:800px){.category-multi>div{grid-template-columns:repeat(2,minmax(0,1fr))}.category-discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.category-multi>div{grid-template-columns:repeat(2,minmax(0,1fr))}.category-multi label{padding:9px 7px}.category-multi label span{font-size:10px}.editor-grid{grid-template-columns:1fr}.platform-editor>div{grid-template-columns:1fr}.category-discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.category-discovery-grid .app-card{padding:10px;gap:8px}.category-discovery-grid .app-icon{width:42px;height:42px}.category-discovery-grid .app-info b{font-size:12px}.category-discovery-grid .app-info small{font-size:10px}}

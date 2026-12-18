@@ -600,3 +600,79 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   .app-compact-grid .app-info small { font-size:9px; }
   .mobile-store-nav { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+
+/* Admin workspace: overview, searchable catalog and clearer management queues */
+.admin-overview-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  margin:18px 0 12px;
+}
+.admin-overview-grid a {
+  display:grid;
+  gap:5px;
+  padding:17px;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:14px;
+  transition:.18s ease;
+}
+.admin-overview-grid a:hover { border-color:#a9c9b4; transform:translateY(-2px); }
+.admin-overview-grid b { font-size:25px;color:var(--green); }
+.admin-overview-grid small { font-size:11px;color:var(--muted); }
+.admin-quick-links {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:0 0 20px;
+}
+.admin-quick-links a {
+  padding:8px 13px;
+  border:1px solid #dce8df;
+  border-radius:999px;
+  background:#f5faf6;
+  color:#315b43;
+  font-size:11px;
+  font-weight:600;
+}
+.admin-app-tools {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 190px;
+  gap:10px;
+  margin:2px 0 14px;
+}
+.admin-app-tools input,.admin-app-tools select {
+  min-width:0;
+  width:100%;
+  border:1px solid #dce5de;
+  border-radius:9px;
+  padding:11px 12px;
+  background:#fff;
+  color:#20342b;
+  font:inherit;
+  font-size:11px;
+}
+.category-admin-list { display:grid;gap:8px; }
+.category-admin-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:#fff;
+  font-size:11px;
+}
+.category-admin-row>div { display:flex;gap:7px;flex-wrap:wrap; }
+.category-admin-row button { padding:7px 10px;font-size:10px; }
+.category-admin-row small { color:#a0784c; }
+.admin-panel[id] { scroll-margin-top:95px; }
+@media(max-width:700px) {
+  .admin-overview-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+  .admin-overview-grid a { padding:13px; }
+  .admin-overview-grid b { font-size:22px; }
+  .admin-app-tools { grid-template-columns:1fr; }
+  .category-admin-row { align-items:flex-start; }
+}

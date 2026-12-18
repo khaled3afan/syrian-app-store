@@ -21,8 +21,8 @@ const initials = s => (s || '؟').trim().split(/\s+/).slice(0,2).map(x=>x[0]).jo
 const normalize = s => String(s || '').toLocaleLowerCase('ar').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[ً-ْ]/g,'').trim()
 const publicName = d => d?.organization_name || d?.full_name || 'مطور التطبيق'
 
-function AppCard({app,compact=false}) {
-  return <a className={compact?'app-card compact-card':'app-card'} href={'#/app/'+encodeURIComponent(app.slug)}>
+function AppCard({app,compact=false,tile=false}) {
+  return <a className={'app-card'+(compact?' compact-card':'')+(tile?' app-tile':'')} href={'#/app/'+encodeURIComponent(app.slug)}>
     <span className="app-icon">{app.icon_url?<img src={app.icon_url} alt=""/>:initials(app.name)}</span>
     <span className="app-info"><b>{app.name}</b><small>{app.tagline || app.categories?.[0]?.name_ar || app.category?.name_ar || 'تطبيق سوري'}</small></span>
     <span className="arrow">←</span>
@@ -33,7 +33,7 @@ function AppSection({title,subtitle,items,layout='grid',href='#/categories'}) {
   if (!items?.length) return null
   return <section className="section discovery-section">
     <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href={href}>عرض الكل ←</a></div>
-    <div className={layout==='shelf'?'app-shelf':layout==='category'?'category-discovery-grid':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'}/>)}</div>
+    <div className={layout==='shelf'?'app-shelf':layout==='tile'?'app-tile-grid':layout==='list'?'app-list':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'} tile={layout==='tile'}/>)}</div>
   </section>
 }
 
@@ -548,7 +548,7 @@ export default function App() {
       </section>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
       {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل: {catalogError}</div>}
-        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={['government','communication'].includes(section.key)||categoriesView.some(c=>c.slug===section.key)?'category':'grid'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
+        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={section.key==='popular'?'shelf':section.key==='government'||categoriesView.some(c=>c.slug===section.key)?'tile':'list'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}
       <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>

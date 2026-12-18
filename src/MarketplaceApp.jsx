@@ -24,7 +24,7 @@ const publicName = d => d?.organization_name || d?.full_name || 'مطور الت
 function AppCard({app,compact=false}) {
   return <a className={compact?'app-card compact-card':'app-card'} href={'#/app/'+encodeURIComponent(app.slug)}>
     <span className="app-icon">{app.icon_url?<img src={app.icon_url} alt=""/>:initials(app.name)}</span>
-    <span className="app-info"><b>{app.name}</b><small>{app.tagline || app.category?.name_ar || 'تطبيق سوري'}</small></span>
+    <span className="app-info"><b>{app.name}</b><small>{app.tagline || app.categories?.[0]?.name_ar || app.category?.name_ar || 'تطبيق سوري'}</small></span>
     <span className="arrow">←</span>
   </a>
 }
@@ -187,6 +187,16 @@ export default function App() {
   },[query,apps,categoriesView,developers])
 
   const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0).slice(0,6):[],[apps,eventCounts,downloadEvents])
+  const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
+  const trendingApps = useMemo(()=>{
+    const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
+    const chosen=ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
+    return chosen.length?chosen:apps.filter(a=>a.is_featured).slice(0,6)
+  },[promotions,apps])
+  const promotedApps = useMemo(()=>{
+    const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
+    return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
+  },[promotions,apps])
   const homeSections = useMemo(()=>{
     const used=new Set(); const sections=[]
     const add=(key,title,subtitle,items)=>{const unique=(items||[]).filter(app=>!used.has(app.id)).slice(0,6);unique.forEach(app=>used.add(app.id));if(unique.length)sections.push({key,title,subtitle,items:unique})}
@@ -200,16 +210,6 @@ export default function App() {
     add('recommended','ترشيحات المتجر','اختيارات إدارة المتجر',promotedApps)
     return sections
   },[apps,categoriesView,popularApps,newApps,promotedApps])
-  const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
-  const trendingApps = useMemo(()=>{
-    const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
-    const chosen=ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
-    return chosen.length?chosen:apps.filter(a=>a.is_featured).slice(0,6)
-  },[promotions,apps])
-  const promotedApps = useMemo(()=>{
-    const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
-    return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
-  },[promotions,apps])
 
   async function signIn(e) {
     e.preventDefault(); setMessage('')

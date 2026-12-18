@@ -128,7 +128,12 @@ export default function App() {
     })
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,next) => {
       setSession(next)
-      if (event === 'PASSWORD_RECOVERY') { setAuthMode('recovery'); setLoginOpen(true) }
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthMode('recovery')
+        setLoginOpen(false)
+        setRoute('reset-password')
+        history.replaceState(null, '', location.pathname + location.search + '#/reset-password')
+      }
       queueMicrotask(() => loadProfile(next?.user))
     })
     return () => subscription.unsubscribe()
@@ -214,7 +219,12 @@ export default function App() {
     e.preventDefault()
     const {error}=await supabase.auth.updateUser({password:recoveryPassword})
     setMessage(error?error.message:'تم تحديث كلمة المرور بنجاح.')
-    if(!error){setAuthMode('login');setRecoveryPassword('')}
+    if(!error){
+      setAuthMode('login')
+      setRecoveryPassword('')
+      setRoute('home')
+      history.replaceState(null, '', location.pathname + location.search + '#/')
+    }
   }
 
   async function applyDeveloper(e) {
@@ -553,6 +563,14 @@ export default function App() {
       {message&&<p className="message">{message}</p>}
     </>}</main>}
 
+    {route==='reset-password'&&<main className="inner narrow">
+      <div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحساب المدير، ثم احفظ التغيير.</p></div>
+      <form className="panel form" onSubmit={updatePassword}>
+        <label>كلمة المرور الجديدة<input type="password" minLength="8" required autoComplete="new-password" placeholder="8 أحرف على الأقل" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/></label>
+        <button className="primary">حفظ كلمة المرور</button>
+        {message&&<p className="message">{message}</p>}
+      </form>
+    </main>}
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

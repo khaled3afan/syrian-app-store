@@ -8,3 +8,94 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
 @media(max-width:580px){.header{height:67px;padding:0 13px}.brand-logo{width:36px;height:36px}.brand b{font-size:12px}.brand small{font-size:9px}.header nav{display:none}.small-button{font-size:9px;padding:9px}.hero{display:block;padding:40px 20px 20px}.hero h1{font-size:37px}.hero p{font-size:11px}.hero-visual{height:210px;margin-top:15px;transform:scale(.82)}.benefits{grid-template-columns:1fr;width:calc(100% - 26px);gap:12px;padding:16px 19px}.section{width:calc(100% - 26px);margin:48px auto}.section-head h2{font-size:20px}.categories{grid-template-columns:repeat(2,1fr);gap:8px}.category{padding:12px}.app-grid{grid-template-columns:1fr}.developer-banner{width:calc(100% - 26px);display:grid;padding:20px;margin:50px auto}.developer-banner>a{text-align:center}.inner{width:calc(100% - 26px);margin:25px auto 55px}.detail,.panel{padding:19px}.detail-top{align-items:flex-start}.app-icon.large{width:62px;height:62px}.detail-top h1{font-size:21px}.detail-buttons{flex-direction:column}.form-row{grid-template-columns:1fr}footer{padding:25px 18px;display:grid;gap:8px}footer span{line-height:1.8}.dev-note{font-size:8px}}
 
 .admin-panel{margin-bottom:15px}.review-row{display:flex;align-items:center;justify-content:space-between;gap:15px;border-top:1px solid var(--line);padding-top:13px}.review-row strong,.review-row small{display:block}.review-row strong{font-size:12px}.review-row small,.review-row p{font-size:10px;color:var(--muted);margin:4px 0}.review-actions{display:flex;gap:7px;flex-shrink:0}.review-actions button{border:0;border-radius:8px;padding:9px 12px;font-size:10px;font-weight:700}.review-actions .approve{background:#e8f4eb;color:#2c7046}.review-actions .reject{background:#fff0ed;color:#a54f41}@media(max-width:580px){.review-row{align-items:flex-start;flex-direction:column}.review-actions{width:100%}.review-actions button{flex:1}}
+
+
+/* Mobile-first readability refinements */
+@media (max-width: 580px) {
+  html { font-size: 16px; }
+  body { font-size: 15px; }
+  .header { height: 70px; padding: 0 14px; gap: 8px; }
+  .brand { gap: 9px; min-width: 0; }
+  .brand-logo { width: 40px; height: 40px; flex: 0 0 40px; font-size: 21px; }
+  .brand b { font-size: 14px; }
+  .brand small { font-size: 11px; }
+  .small-button { font-size: 12px; padding: 11px 13px; white-space: nowrap; }
+  .user-actions { font-size: 12px; gap: 8px; }
+  .text-button { font-size: 12px; }
+  .hero { padding: 34px 18px 18px; }
+  .eyebrow, .section-head small, .page-title small { font-size: 13px; }
+  .hero h1 { font-size: clamp(34px, 9vw, 42px); line-height: 1.35; margin: 13px 0; }
+  .hero p { font-size: 15px; line-height: 1.9; }
+  .search { height: 58px; margin-top: 20px; padding: 6px 8px 6px 12px; gap: 7px; }
+  .search input { font-size: 15px; }
+  .search button { font-size: 13px; padding: 11px 15px; }
+  .hero-points { flex-wrap: wrap; gap: 10px 16px; font-size: 12px; }
+  .hero-visual { height: 190px; margin-top: 8px; transform: scale(.76); transform-origin: center top; margin-bottom: -34px; }
+  .benefits { width: calc(100% - 28px); padding: 17px; gap: 13px; }
+  .benefits b { font-size: 14px; }
+  .benefits small { font-size: 12px; line-height: 1.6; }
+  .section { width: calc(100% - 28px); margin: 42px auto; }
+  .section-head { align-items: center; margin-bottom: 16px; }
+  .section-head h2 { font-size: 23px; }
+  .section-head > span { font-size: 12px; }
+  .categories { gap: 10px; }
+  .category { padding: 14px; gap: 10px; min-height: 100px; }
+  .category i { width: 42px; height: 42px; font-size: 22px; }
+  .category b { font-size: 14px; }
+  .app-grid { gap: 10px; }
+  .app-card { padding: 14px; gap: 13px; min-height: 78px; }
+  .app-icon { width: 54px; height: 54px; border-radius: 14px; font-size: 17px; }
+  .app-info b { font-size: 14px; }
+  .app-info small { font-size: 12px; margin-top: 5px; }
+  .empty { font-size: 15px; line-height: 1.8; padding: 22px 16px; }
+  .empty p { font-size: 13px; }
+  .developer-banner { width: calc(100% - 28px); padding: 22px 18px; margin: 42px auto; gap: 13px; }
+  .developer-banner small { font-size: 12px; }
+  .developer-banner h2 { font-size: 21px; line-height: 1.5; }
+  .developer-banner p { font-size: 13px; line-height: 1.8; }
+  .developer-banner > a { font-size: 14px; padding: 14px 16px; }
+  footer { padding: 24px 18px; gap: 10px; }
+  footer b { font-size: 15px; }
+  footer span { font-size: 12px; line-height: 1.8; }
+  footer small { font-size: 11px; }
+  .inner { width: calc(100% - 28px); margin: 25px auto 50px; }
+  .back { font-size: 13px; }
+  .detail, .panel { padding: 18px; border-radius: 14px; }
+  .detail-top { gap: 13px; }
+  .app-icon.large { width: 68px; height: 68px; font-size: 22px; }
+  .detail-top h1 { font-size: 23px; }
+  .detail-top p { font-size: 14px; line-height: 1.6; }
+  .detail-top small { font-size: 12px; }
+  .detail-buttons { gap: 10px; margin: 20px 0; }
+  .detail-buttons a, .secondary { min-height: 48px; font-size: 14px; }
+  .description h3 { font-size: 18px; }
+  .description p { font-size: 14px; line-height: 2; }
+  .notice { font-size: 12px; line-height: 1.9; padding: 13px; }
+  .page-title h1 { font-size: 27px; line-height: 1.45; }
+  .page-title p, .panel p { font-size: 14px; line-height: 1.8; }
+  .panel > b { font-size: 17px; }
+  .form { gap: 16px; }
+  .form label { font-size: 14px; gap: 8px; }
+  .form input, .form textarea, .form select, .login-panel input { font-size: 16px; padding: 13px 12px; min-height: 48px; }
+  .form textarea { min-height: 110px; }
+  .primary, .small-button { min-height: 46px; font-size: 14px; }
+  .message { font-size: 13px; line-height: 1.7; }
+  .login-panel { padding: 28px 20px; gap: 15px; }
+  .login-panel > b { font-size: 20px; }
+  .login-panel p { font-size: 14px; line-height: 1.8; }
+  .login-panel form { gap: 13px; }
+  .close { font-size: 27px; }
+  .admin-panel { gap: 16px; }
+  .review-row strong { font-size: 15px; }
+  .review-row small, .review-row p { font-size: 13px; line-height: 1.7; }
+  .review-actions button { min-height: 44px; font-size: 13px; }
+  .dev-note { font-size: 10px; }
+}
+@media (max-width: 380px) {
+  .header { padding: 0 10px; }
+  .brand b { font-size: 12px; }
+  .brand small { font-size: 10px; }
+  .small-button { font-size: 11px; padding: 9px 10px; }
+  .hero h1 { font-size: 32px; }
+  .category { padding: 12px; }
+}

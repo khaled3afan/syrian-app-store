@@ -29,10 +29,10 @@ function AppCard({app,compact=false}) {
   </a>
 }
 
-function AppSection({title,subtitle,items,layout='grid'}) {
+function AppSection({title,subtitle,items,layout='grid',href='#/categories'}) {
   if (!items?.length) return null
   return <section className="section discovery-section">
-    <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href="#/categories">اكتشف المزيد ←</a></div>
+    <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href={href}>عرض الكل ←</a></div>
     <div className={layout==='shelf'?'app-shelf':layout==='category'?'category-discovery-grid':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'}/>)}</div>
   </section>
 }
@@ -519,7 +519,7 @@ export default function App() {
       </section>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
       {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>
-        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={['government','communication'].includes(section.key)||categoriesView.some(c=>c.slug===section.key)?'category':'grid'}/>)}
+        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={['government','communication'].includes(section.key)||categoriesView.some(c=>c.slug===section.key)?'category':'grid'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}
       <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>

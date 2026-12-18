@@ -47,7 +47,9 @@ export default function App() {
   const [profile,setProfile] = useState(null)
   const [developer,setDeveloper] = useState(null)
   const [myApps,setMyApps] = useState([])
-  const [adminData,setAdminData] = useState({apps:[],developers:[],sources:[],changes:[],transfers:[]})
+  const [adminData,setAdminData] = useState({apps:[],developers:[],sources:[],changes:[],transfers:[],reports:[]})
+  const [adminEdit,setAdminEdit] = useState(null)
+  const [categoryForm,setCategoryForm] = useState({name_ar:'',slug:'',icon:'▦'})
   const [loading,setLoading] = useState(true)
   const [query,setQuery] = useState('')
   const [category,setCategory] = useState('all')
@@ -106,14 +108,15 @@ export default function App() {
 
   async function refreshAdmin() {
     if (!supabase || !isAdmin) return
-    const [a,d,s,c,t] = await Promise.all([
+    const [a,d,s,c,t,r] = await Promise.all([
       supabase.from('apps').select('id,name,slug,tagline,listing_source,original_developer_name,created_at,developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
       supabase.from('developers').select('*').eq('status','pending').order('created_at'),
       supabase.from('app_download_sources').select('*,app:apps(name)').eq('status','pending').order('created_at'),
       supabase.from('app_change_requests').select('*,app:apps(name),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
-      supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at')
+      supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('app_reports').select('*,app:apps(name)').in('status',['open','reviewing']).order('created_at')
     ])
-    setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[]})
+    setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[],reports:r.data||[]})
   }
 
   useEffect(() => {
@@ -178,7 +181,7 @@ export default function App() {
     return results.slice(0,9)
   },[query,apps,categoriesView,developers])
 
-  const popularApps = useMemo(()=>[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).slice(0,6),[apps,eventCounts])
+  const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0).slice(0,6):[],[apps,eventCounts,downloadEvents])
   const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
   const trendingApps = useMemo(()=>{
     const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
@@ -328,7 +331,7 @@ export default function App() {
   async function moderateTransfer(item,status) {
     let error=null
     if(status==='approved'){
-      const moved=await supabase.from('apps').update({listing_source:'developer',developer_id:item.developer_id,original_developer_name:null}).eq('id',item.app_id).eq('listing_source','admin').is('developer_id',null)
+      const moved=await supabase.from('apps').update({listing_source:'developer',developer_id:item.developer_id,original_developer_name:null}).eq('id',item.app_id).eq('listing_source','admin').is('developer_id',null).select('id')
       error=moved.error
       if(!error && !moved.data?.length){
         const {data}=await supabase.from('apps').select('id').eq('id',item.app_id).eq('developer_id',item.developer_id).maybeSingle()
@@ -395,8 +398,8 @@ export default function App() {
       url=p?.store_url||p?.website_url||null
     }
     if(!url)return
-    await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
     window.open(url,'_blank','noopener,noreferrer')
+    await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
     refreshCatalog()
   }
 

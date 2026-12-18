@@ -91,15 +91,21 @@ export default function App() {
   async function refreshCatalog() {
     if (!supabase) { setLoading(false); return }
     setLoading(true)
-    const [c,a,d,p,e] = await Promise.all([
+    const [c,a,d,p,e,ac] = await Promise.all([
       supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
-      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*),app_categories(category_id,category:categories(id,name_ar,slug,icon))').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
+      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
       supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
       supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
-      supabase.from('app_download_events').select('app_id')
+      supabase.from('app_download_events').select('app_id'),
+      supabase.from('app_categories').select('app_id,category_id')
     ])
+    const categoryRows=!c.error?(c.data||[]):categories
     if (!c.error) setCategories(c.data || [])
-    if (!a.error) setApps((a.data || []).map(app=>({...app,categories:(app.app_categories||[]).map(x=>x.category).filter(Boolean),category_ids:(app.app_categories||[]).map(x=>x.category_id)})))
+    if (!a.error) {
+      const linksByApp={}
+      ;(ac.data||[]).forEach(link=>{(linksByApp[link.app_id] ||= []).push(link.category_id)})
+      setApps((a.data || []).map(app=>{const ids=linksByApp[app.id]|| (app.category_id?[app.category_id]:[]);return {...app,category_ids:ids,categories:ids.map(id=>categoryRows.find(c=>c.id===id)).filter(Boolean)}}))
+    }
     if (!d.error) setDevelopers(d.data || [])
     if (!p.error) setPromotions(p.data || [])
     if (!e.error) setDownloadEvents(e.data || [])

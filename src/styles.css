@@ -609,7 +609,7 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   gap:12px;
   margin:18px 0 12px;
 }
-.admin-overview-grid a {
+.admin-overview-grid a,.admin-overview-grid button {
   display:grid;
   gap:5px;
   padding:17px;
@@ -618,7 +618,8 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   border-radius:14px;
   transition:.18s ease;
 }
-.admin-overview-grid a:hover { border-color:#a9c9b4; transform:translateY(-2px); }
+.admin-overview-grid a:hover,.admin-overview-grid button:hover { border-color:#a9c9b4; transform:translateY(-2px); }
+.admin-overview-grid button{text-align:right;font:inherit;cursor:pointer;color:inherit}
 .admin-overview-grid b { font-size:25px;color:var(--green); }
 .admin-overview-grid small { font-size:11px;color:var(--muted); }
 .admin-quick-links {
@@ -627,7 +628,7 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   gap:8px;
   margin:0 0 20px;
 }
-.admin-quick-links a {
+.admin-quick-links a,.admin-quick-links button {
   padding:8px 13px;
   border:1px solid #dce8df;
   border-radius:999px;

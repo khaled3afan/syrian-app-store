@@ -1,0 +1,524 @@
+import { useEffect, useMemo, useState } from 'react'
+import { supabase, isSupabaseConfigured } from './lib/supabase'
+
+const defaults = [
+  ['خدمات حكومية','government','🏛️'],['مصارف ومحافظ','finance','💳'],['تسوق','shopping','🛍️'],
+  ['توصيل ونقل','delivery','🚚'],['تعليم','education','🎓'],['أخبار وإعلام','news','📰'],
+  ['اتصالات','communication','📱'],['خدمات','services','🧰'],['أدوات','tools','⚙️'],['ألعاب','games','🎮']
+]
+const platformNames = { android:'Android', ios:'Apple', web:'موقع ويب' }
+const blankForm = () => ({
+  name:'', tagline:'', description:'', category_id:'', icon_url:'', website_url:'',
+  original_developer_name:'', version_name:'1.0', release_notes:'', apk_url:'', apk_file:null,
+  platforms:{
+    android:{enabled:true,store_url:''},
+    ios:{enabled:false,store_url:''},
+    web:{enabled:false,website_url:''}
+  }
+})
+const slug = s => s.toLowerCase().trim().replace(/[^a-z0-9\u0600-\u06ff]+/g,'-').replace(/^-|-$/g,'')
+const initials = s => (s || '؟').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('')
+const normalize = s => String(s || '').toLocaleLowerCase('ar').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[ً-ْ]/g,'').trim()
+const publicName = d => d?.organization_name || d?.full_name || 'مطور التطبيق'
+
+function AppCard({app,compact=false}) {
+  return <a className={compact?'app-card compact-card':'app-card'} href={'#/app/'+encodeURIComponent(app.slug)}>
+    <span className="app-icon">{app.icon_url?<img src={app.icon_url} alt=""/>:initials(app.name)}</span>
+    <span className="app-info"><b>{app.name}</b><small>{app.tagline || app.category?.name_ar || 'تطبيق سوري'}</small></span>
+    <span className="arrow">←</span>
+  </a>
+}
+
+function AppSection({title,subtitle,items,layout='grid'}) {
+  if (!items?.length) return null
+  return <section className="section discovery-section">
+    <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href="#/categories">اكتشف المزيد ←</a></div>
+    <div className={layout==='shelf'?'app-shelf':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'}/>)}</div>
+  </section>
+}
+
+export default function App() {
+  const [apps,setApps] = useState([])
+  const [categories,setCategories] = useState([])
+  const [developers,setDevelopers] = useState([])
+  const [promotions,setPromotions] = useState([])
+  const [downloadEvents,setDownloadEvents] = useState([])
+  const [session,setSession] = useState(null)
+  const [profile,setProfile] = useState(null)
+  const [developer,setDeveloper] = useState(null)
+  const [myApps,setMyApps] = useState([])
+  const [adminData,setAdminData] = useState({apps:[],developers:[],sources:[],changes:[],transfers:[]})
+  const [loading,setLoading] = useState(true)
+  const [query,setQuery] = useState('')
+  const [category,setCategory] = useState('all')
+  const [route,setRoute] = useState(location.hash.replace(/^#\/?/, '') || 'home')
+  const [detail,setDetail] = useState(null)
+  const [publicDeveloper,setPublicDeveloper] = useState(null)
+  const [message,setMessage] = useState('')
+  const [email,setEmail] = useState('')
+  const [password,setPassword] = useState('')
+  const [fullName,setFullName] = useState('')
+  const [authMode,setAuthMode] = useState('login')
+  const [loginOpen,setLoginOpen] = useState(false)
+  const [devForm,setDevForm] = useState({full_name:'',organization_name:'',phone:'',whatsapp:'',website_url:'',description:''})
+  const [form,setForm] = useState(blankForm)
+  const [promoAppId,setPromoAppId] = useState('')
+  const [promoPlacement,setPromoPlacement] = useState('promoted')
+  const [versionTarget,setVersionTarget] = useState(null)
+  const [versionDraft,setVersionDraft] = useState({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})
+  const [changeDrafts,setChangeDrafts] = useState({})
+  const [recoveryPassword,setRecoveryPassword] = useState('')
+  const [favorites,setFavorites] = useState([])
+
+  const isAdmin = profile?.role === 'admin'
+  const isApprovedDeveloper = developer?.status === 'approved'
+  const categoriesView = categories.length ? categories : defaults.map(x=>({name_ar:x[0],slug:x[1],icon:x[2]}))
+
+  async function loadProfile(user) {
+    if (!user || !supabase) { setProfile(null); setDeveloper(null); setMyApps([]); setFavorites([]); return }
+    const [p,d,f] = await Promise.all([
+      supabase.from('profiles').select('id,full_name,role').eq('id',user.id).maybeSingle(),
+      supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle(),
+      supabase.from('favorites').select('app_id').eq('user_id',user.id)
+    ])
+    setProfile(p.data || null)
+    setDeveloper(d.data || null)
+    setFavorites((f.data || []).map(x=>x.app_id))
+  }
+
+  async function refreshCatalog() {
+    if (!supabase) { setLoading(false); return }
+    setLoading(true)
+    const [c,a,d,p,e] = await Promise.all([
+      supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
+      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
+      supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
+      supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
+      supabase.from('app_download_events').select('app_id')
+    ])
+    if (!c.error) setCategories(c.data || [])
+    if (!a.error) setApps(a.data || [])
+    if (!d.error) setDevelopers(d.data || [])
+    if (!p.error) setPromotions(p.data || [])
+    if (!e.error) setDownloadEvents(e.data || [])
+    setLoading(false)
+  }
+
+  async function refreshAdmin() {
+    if (!supabase || !isAdmin) return
+    const [a,d,s,c,t] = await Promise.all([
+      supabase.from('apps').select('id,name,slug,tagline,listing_source,original_developer_name,created_at,developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('developers').select('*').eq('status','pending').order('created_at'),
+      supabase.from('app_download_sources').select('*,app:apps(name)').eq('status','pending').order('created_at'),
+      supabase.from('app_change_requests').select('*,app:apps(name),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at')
+    ])
+    setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[]})
+  }
+
+  useEffect(() => {
+    refreshCatalog()
+    if (!supabase) return
+    supabase.auth.getSession().then(({data}) => {
+      setSession(data.session)
+      loadProfile(data.session?.user)
+    })
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,next) => {
+      setSession(next)
+      if (event === 'PASSWORD_RECOVERY') { setAuthMode('recovery'); setLoginOpen(true) }
+      queueMicrotask(() => loadProfile(next?.user))
+    })
+    return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
+  useEffect(() => {
+    const sync = () => setRoute(location.hash.replace(/^#\/?/,'') || 'home')
+    window.addEventListener('hashchange',sync)
+    return () => window.removeEventListener('hashchange',sync)
+  }, [])
+
+  useEffect(() => {
+    async function loadMyApps() {
+      if (!developer || !session || !supabase) { setMyApps([]); return }
+      const {data} = await supabase.from('apps').select('*,category:categories(name_ar,slug),app_platforms(*),app_download_sources(*)').eq('developer_id',developer.id).order('created_at',{ascending:false})
+      setMyApps(data || [])
+    }
+    loadMyApps()
+  }, [developer,session,route])
+
+  useEffect(() => {
+    async function loadDetail() {
+      if (!route.startsWith('app/') || !supabase) { setDetail(null); return }
+      const {data} = await supabase.from('apps').select('*,category:categories(id,name_ar,slug),developer:developers(id,full_name,organization_name,website_url,description),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*)').eq('slug',decodeURIComponent(route.slice(4))).eq('status','published').maybeSingle()
+      setDetail(data || null)
+    }
+    loadDetail()
+  }, [route])
+
+  useEffect(() => {
+    async function loadDeveloperPage() {
+      if (!route.startsWith('developer-profile/') || !supabase) { setPublicDeveloper(null); return }
+      const id=route.slice('developer-profile/'.length)
+      const {data}=await supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('id',id).eq('status','approved').maybeSingle()
+      setPublicDeveloper(data || null)
+    }
+    loadDeveloperPage()
+  },[route])
+
+  const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
+  const searchResults = useMemo(() => {
+    const q=normalize(query)
+    if (q.length<2) return []
+    const results=[]
+    apps.filter(a=>[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name].some(v=>normalize(v).includes(q))).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
+    categoriesView.filter(c=>normalize(c.name_ar).includes(q)).slice(0,3).forEach(c=>results.push({type:'category',title:c.name_ar,subtitle:'تصنيف',href:'#/category/'+c.slug,icon:c.icon||'▦'}))
+    developers.filter(d=>normalize(publicName(d)).includes(q)).slice(0,3).forEach(d=>results.push({type:'developer',title:publicName(d),subtitle:'مطور تطبيقات',href:'#/developer-profile/'+d.id,icon:'♙'}))
+    if ('متجر تطبيقات سوريا'.includes(q) && apps.some(a=>a.listing_source==='admin')) results.push({type:'publisher',title:'متجر تطبيقات سوريا',subtitle:'الناشر · تطبيقات أضافتها الإدارة',href:'#/publisher',icon:'▦'})
+    return results.slice(0,9)
+  },[query,apps,categoriesView,developers])
+
+  const popularApps = useMemo(()=>[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).slice(0,6),[apps,eventCounts])
+  const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
+  const trendingApps = useMemo(()=>{
+    const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
+    const chosen=ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
+    return chosen.length?chosen:apps.filter(a=>a.is_featured).slice(0,6)
+  },[promotions,apps])
+  const promotedApps = useMemo(()=>{
+    const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
+    return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
+  },[promotions,apps])
+
+  async function signIn(e) {
+    e.preventDefault(); setMessage('')
+    const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password})
+    setMessage(error?error.message:'تم تسجيل الدخول.')
+    if(!error) setLoginOpen(false)
+  }
+  async function signUp(e) {
+    e.preventDefault(); setMessage('')
+    const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{full_name:fullName},emailRedirectTo:location.origin+location.pathname}})
+    setMessage(error?error.message:(data.session?'تم إنشاء الحساب وتسجيل الدخول.':'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.'))
+    if(!error && data.session) setLoginOpen(false)
+  }
+  async function sendRecovery(e) {
+    e.preventDefault(); setMessage('')
+    const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin+location.pathname})
+    setMessage(error?error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور.')
+  }
+  async function updatePassword(e) {
+    e.preventDefault()
+    const {error}=await supabase.auth.updateUser({password:recoveryPassword})
+    setMessage(error?error.message:'تم تحديث كلمة المرور بنجاح.')
+    if(!error){setAuthMode('login');setRecoveryPassword('')}
+  }
+
+  async function applyDeveloper(e) {
+    e.preventDefault(); setMessage('')
+    const payload={...devForm,full_name:devForm.full_name.trim(),organization_name:devForm.organization_name.trim()||null,phone:devForm.phone.trim()||null,whatsapp:devForm.whatsapp.trim()||null,website_url:devForm.website_url.trim()||null,user_id:session.user.id,status:'pending'}
+    const {error}=await supabase.from('developers').insert(payload)
+    setMessage(error?'تعذر إرسال الطلب: '+error.message:'تم إرسال طلب اعتماد المطور. ستصلك النتيجة بعد المراجعة.')
+    if(!error) await loadProfile(session.user)
+  }
+
+  async function submitApp(e) {
+    e.preventDefault(); setMessage('')
+    const selected=Object.entries(form.platforms).filter(([,v])=>v.enabled).map(([key])=>key)
+    if(!selected.length){setMessage('اختر منصة واحدة على الأقل.');return}
+    if(selected.includes('android')&&!form.platforms.android.store_url.trim()&&!form.apk_url.trim()&&!form.apk_file){setMessage('أضف رابط Google Play أو رابط/ملف APK لتطبيق Android.');return}
+    if(selected.includes('ios')&&!form.platforms.ios.store_url.trim()){setMessage('أضف رابط App Store لتطبيق Apple.');return}
+    if(selected.includes('web')&&!form.platforms.web.website_url.trim()){setMessage('أضف رابط الموقع الإلكتروني.');return}
+    if(!isAdmin&&!isApprovedDeveloper){setMessage('يجب اعتماد حساب المطور أولاً.');return}
+    const status=isAdmin?'published':'pending'
+    const appPayload={
+      name:form.name.trim(),slug:slug(form.name)+'-'+Math.random().toString(36).slice(2,7),
+      tagline:form.tagline.trim()||null,description:form.description.trim(),category_id:form.category_id||null,
+      platform:selected.length>1?'multi':selected[0],icon_url:form.icon_url.trim()||null,
+      website_url:form.platforms.web.enabled?form.platforms.web.website_url.trim():(form.website_url.trim()||null),
+      developer_id:isAdmin?null:developer.id,submitted_by:session.user.id,status,
+      listing_source:isAdmin?'admin':'developer',
+      original_developer_name:isAdmin?(form.original_developer_name.trim()||null):null
+    }
+    const {data:created,error}=await supabase.from('apps').insert(appPayload).select().single()
+    if(error){setMessage('تعذر إنشاء التطبيق: '+error.message);return}
+    const platformRows=selected.map(platform=>({
+      app_id:created.id,platform,
+      store_url:platform==='web'?null:(form.platforms[platform].store_url.trim()||null),
+      website_url:platform==='web'?form.platforms.web.website_url.trim():null
+    }))
+    const {error:platformError}=await supabase.from('app_platforms').insert(platformRows)
+    if(platformError){setMessage('تم إنشاء التطبيق، لكن تعذر حفظ روابط المنصات: '+platformError.message);return}
+    const sources=[]
+    if(form.apk_url.trim()) sources.push({app_id:created.id,platform:'android',source_type:'external_file',external_url:form.apk_url.trim(),version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
+    if(form.apk_file){
+      const path=session.user.id+'/'+created.id+'/'+form.apk_file.name.replace(/[^a-zA-Z0-9._-]/g,'_')
+      const {error:uploadError}=await supabase.storage.from('app-files').upload(path,form.apk_file,{upsert:false,contentType:form.apk_file.type||'application/vnd.android.package-archive'})
+      if(uploadError){setMessage('تم حفظ التطبيق وروابط المنصات، لكن فشل رفع ملف APK: '+uploadError.message);return}
+      sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
+    }
+    if(sources.length){
+      const {error:sourceError}=await supabase.from('app_download_sources').insert(sources)
+      if(sourceError){setMessage('تم حفظ التطبيق، لكن تعذر تسجيل مصدر APK: '+sourceError.message);return}
+    }
+    setMessage(isAdmin?'تمت إضافة التطبيق ونشره.':'تم إرسال التطبيق وروابط منصاته للمراجعة.')
+    setForm(blankForm())
+    await refreshCatalog()
+  }
+
+  async function submitVersion(e,app) {
+    e.preventDefault(); setMessage('')
+    if(!versionDraft.external_url.trim()&&!versionDraft.file){setMessage('أضف رابط ملف أو ارفع ملف APK.');return}
+    let source={}
+    if(versionDraft.file){
+      const path=session.user.id+'/'+app.id+'/'+Date.now()+'-'+versionDraft.file.name.replace(/[^a-zA-Z0-9._-]/g,'_')
+      const {error}=await supabase.storage.from('app-files').upload(path,versionDraft.file,{upsert:false,contentType:versionDraft.file.type||'application/vnd.android.package-archive'})
+      if(error){setMessage(error.message);return}
+      source={source_type:'hosted_file',storage_path:path}
+    }else source={source_type:'external_file',external_url:versionDraft.external_url.trim()}
+    const {error}=await supabase.from('app_download_sources').insert({
+      app_id:app.id,platform:versionDraft.platform,...source,version_name:versionDraft.version_name||null,
+      release_notes:versionDraft.release_notes||null,status:'pending',created_by:session.user.id
+    })
+    setMessage(error?'تعذر إرسال الإصدار: '+error.message:'تم إرسال الإصدار الجديد للمراجعة، وسيبقى الإصدار المنشور متاحاً حتى الموافقة.')
+    if(!error){setVersionTarget(null);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''});refreshAdmin()}
+  }
+
+  async function submitChange(e,app) {
+    e.preventDefault()
+    const draft=changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}
+    const {error}=await supabase.from('app_change_requests').insert({app_id:app.id,developer_id:developer.id,submitted_by:session.user.id,payload:{tagline:draft.tagline,description:draft.description},status:'pending'})
+    setMessage(error?'تعذر إرسال طلب التعديل: '+error.message:'تم إرسال التعديل للمراجعة، وستبقى البيانات الحالية منشورة حتى الموافقة.')
+    if(!error) refreshAdmin()
+  }
+
+  async function requestTransfer(app) {
+    const {error}=await supabase.from('app_transfer_requests').insert({app_id:app.id,developer_id:developer.id,requested_by:session.user.id,message:'طلب ربط التطبيق بحساب المطور المعتمد.'})
+    setMessage(error?'تعذر إرسال طلب النقل: '+error.message:'تم إرسال طلب نقل التطبيق إلى حسابك، وينتظر موافقة الإدارة.')
+    if(!error) refreshAdmin()
+  }
+
+  async function approveApp(id) {
+    const now=new Date().toISOString()
+    const {error}=await supabase.from('apps').update({status:'published',reviewed_at:now,rejection_reason:null}).eq('id',id)
+    if(!error){
+      await supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id)
+      await supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending')
+      setMessage('تم نشر التطبيق.')
+      await refreshCatalog(); await refreshAdmin()
+    }else setMessage(error.message)
+  }
+  async function rejectApp(id) {
+    const reason=prompt('سبب رفض التطبيق:')
+    if(reason===null)return
+    const {error}=await supabase.from('apps').update({status:'rejected',rejection_reason:reason,reviewed_at:new Date().toISOString()}).eq('id',id)
+    setMessage(error?error.message:'تم رفض التطبيق.')
+    await refreshAdmin()
+  }
+  async function moderateDeveloper(id,status) {
+    const {error}=await supabase.from('developers').update({status}).eq('id',id)
+    setMessage(error?error.message:(status==='approved'?'تم اعتماد المطور.':'تم رفض طلب المطور.'))
+    if(!error)refreshAdmin()
+  }
+  async function moderateSource(id,status) {
+    const {error}=await supabase.from('app_download_sources').update({status,published_at:status==='published'?new Date().toISOString():null}).eq('id',id)
+    setMessage(error?error.message:(status==='published'?'تم اعتماد مصدر التنزيل.':'تم رفض مصدر التنزيل.'))
+    if(!error){refreshAdmin();refreshCatalog()}
+  }
+  async function moderateTransfer(item,status) {
+    let error=null
+    if(status==='approved'){
+      const moved=await supabase.from('apps').update({listing_source:'developer',developer_id:item.developer_id,original_developer_name:null}).eq('id',item.app_id).eq('listing_source','admin').is('developer_id',null)
+      error=moved.error
+      if(!error && !moved.data?.length){
+        const {data}=await supabase.from('apps').select('id').eq('id',item.app_id).eq('developer_id',item.developer_id).maybeSingle()
+        if(!data) error={message:'لم يتم نقل التطبيق؛ ربما تم ربطه بمطور آخر.'}
+      }
+    }
+    if(!error){
+      const result=await supabase.from('app_transfer_requests').update({status,reviewed_at:new Date().toISOString()}).eq('id',item.id)
+      error=result.error
+    }
+    setMessage(error?error.message:(status==='approved'?'تم نقل التطبيق إلى صفحة المطور، وأزيل من صفحة الناشر الإداري.':'تم رفض طلب النقل.'))
+    await refreshCatalog();await refreshAdmin()
+  }
+  async function moderateChange(item,status) {
+    let error=null
+    if(status==='approved'){
+      const allowed={}
+      for(const key of ['tagline','description','icon_url','website_url','category_id']) if(Object.prototype.hasOwnProperty.call(item.payload||{},key)) allowed[key]=item.payload[key]
+      const result=await supabase.from('apps').update(allowed).eq('id',item.app_id)
+      error=result.error
+    }
+    if(!error){
+      const result=await supabase.from('app_change_requests').update({status,reviewed_at:new Date().toISOString()}).eq('id',item.id)
+      error=result.error
+    }
+    setMessage(error?error.message:(status==='approved'?'تم اعتماد التعديلات.':'تم رفض التعديلات.'))
+    await refreshCatalog();await refreshAdmin()
+  }
+
+  async function setPromotion() {
+    if(!promoAppId){setMessage('اختر تطبيقاً أولاً.');return}
+    const {error}=await supabase.from('promoted_apps').upsert({app_id:promoAppId,placement:promoPlacement,sort_order:0,starts_at:new Date().toISOString(),is_active:true},{onConflict:'app_id,placement'})
+    setMessage(error?error.message:'تمت إضافة التطبيق إلى القسم المحدد.')
+    if(!error)refreshCatalog()
+  }
+  async function removePromotion(id) {
+    const {error}=await supabase.from('promoted_apps').delete().eq('id',id)
+    setMessage(error?error.message:'تم إيقاف الترويج.')
+    if(!error)refreshCatalog()
+  }
+
+  async function toggleFavorite(appId) {
+    if(!session){setLoginOpen(true);return}
+    if(favorites.includes(appId)){
+      const {error}=await supabase.from('favorites').delete().eq('user_id',session.user.id).eq('app_id',appId)
+      if(!error)setFavorites(old=>old.filter(id=>id!==appId))
+    }else{
+      const {error}=await supabase.from('favorites').insert({user_id:session.user.id,app_id:appId})
+      if(!error)setFavorites(old=>[...old,appId])
+    }
+  }
+  async function reportApp(appId) {
+    if(!session){setLoginOpen(true);return}
+    const details=prompt('اكتب تفاصيل البلاغ:')
+    if(details===null)return
+    const {error}=await supabase.from('app_reports').insert({app_id:appId,reporter_id:session.user.id,reason:'other',details})
+    setMessage(error?'تعذر إرسال البلاغ: '+error.message:'تم إرسال البلاغ إلى الإدارة.')
+  }
+  async function openDownload(app,platform,source) {
+    let url=source?.external_url||null
+    if(source?.storage_path) url=supabase.storage.from('app-files').getPublicUrl(source.storage_path).data.publicUrl
+    if(!url){
+      const p=(app.app_platforms||[]).find(x=>x.platform===platform)
+      url=p?.store_url||p?.website_url||null
+    }
+    if(!url)return
+    await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
+    window.open(url,'_blank','noopener,noreferrer')
+    refreshCatalog()
+  }
+
+  async function signOut(){await supabase.auth.signOut();location.hash='/'}
+  const selectedCategory=route.startsWith('category/')?route.slice('category/'.length):category
+  const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory)
+  const developerApps=route.startsWith('developer-profile/')&&publicDeveloper?apps.filter(a=>a.developer_id===publicDeveloper.id):[]
+  const publisherApps=apps.filter(a=>a.listing_source==='admin')
+  const relatedApps=detail?apps.filter(a=>a.id!==detail.id&&a.category_id===detail.category_id).slice(0,4):[]
+  const detailPromoted=detail?apps.filter(a=>a.id!==detail.id&&promotions.some(p=>p.placement==='promoted'&&p.app_id===a.id)).slice(0,4):[]
+
+  const searchBox = <div className="search-wrap">
+    <div className="search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن تطبيق أو مطور أو تصنيف..." aria-label="البحث"/>{query&&<button type="button" className="clear-search" onClick={()=>setQuery('')}>×</button>}</div>
+    {query.trim().length>=2&&<div className="search-results">{searchResults.length?searchResults.map((r,i)=><a key={r.type+'-'+i} href={r.href} onClick={()=>setQuery('')}><i>{r.icon}</i><span><b>{r.title}</b><small>{r.subtitle}</small></span><em>←</em></a>):<div className="search-no-results">لا توجد نتائج مطابقة لعبارة «{query}»</div>}</div>}
+  </div>
+
+  return <div className="shell">
+    <header className="header">
+      <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
+      <nav><a href="#/">الرئيسية</a><a href="#/categories">التصنيفات</a><a href="#/developer">للمطورين</a></nav>
+      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}{developer&&<a href="#/dashboard">لوحتي</a>}<span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
+    </header>
+
+    {route==='home'&&<main>
+      <section className="hero">
+        <div className="hero-copy"><span className="eyebrow">منصة التطبيقات السورية</span><h1>كل التطبيقات السورية،<br/><em>في مكان واحد.</em></h1><p>اكتشف التطبيقات والخدمات الرقمية المرتبطة بسوريا، وتوجه إلى مصادر التنزيل الرسمية والموثوقة.</p>{searchBox}<div className="hero-points"><span>✓ مراجعة قبل النشر</span><span>↗ مصادر تنزيل واضحة</span></div></div>
+        <div className="hero-visual"><div className="halo"></div><div className="phone"><div className="speaker"></div><div className="phone-title">تطبيقات سوريا</div><div className="phone-icons"><i>🏛️</i><i>💳</i><i>🛍️</i><i>🚚</i></div><div className="phone-line"></div><div className="phone-line short"></div><div className="phone-line"></div></div><span className="float-tag tag-a">مصادر موثوقة</span><span className="float-tag tag-b">صنع في سوريا</span></div>
+      </section>
+      <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
+      {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>
+        <AppSection title="التطبيقات الرائجة" subtitle="اختيارات تبرزها إدارة المتجر" items={trendingApps} layout="shelf"/>
+        <AppSection title="الأكثر تحميلاً" subtitle="بحسب ضغطات التنزيل المسجلة" items={popularApps}/>
+        <AppSection title="أُضيفت حديثاً" subtitle="آخر التطبيقات المنشورة" items={newApps} layout="shelf"/>
+        <AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={promotedApps}/>
+        {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
+      </>}
+      <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
+    </main>}
+
+    {route==='categories'&&<main className="inner"><div className="page-title"><small>اكتشف التطبيقات</small><h1>جميع التصنيفات</h1><p>اختر مجالاً لعرض التطبيقات المنشورة ضمنه.</p></div><div className="categories category-page">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></main>}
+
+    {route.startsWith('category/')&&<main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>التصنيف</small><h1>{categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التطبيقات'}</h1><p>{categoryApps.length} تطبيق منشور</p></div><div className="app-grid">{categoryApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!categoryApps.length&&<div className="empty">لا توجد تطبيقات منشورة في هذا التصنيف حالياً.</div>}</main>}
+
+    {route==='publisher'&&<main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>الناشر</small><h1>متجر تطبيقات سوريا</h1><p>التطبيقات التي أضافتها إدارة المتجر مباشرة.</p></div><div className="app-grid">{publisherApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!publisherApps.length&&<div className="empty">لا توجد تطبيقات ضمن هذه الصفحة حالياً.</div>}</main>}
+
+    {route.startsWith('developer-profile/')&&<main className="inner"><a className="back" href="#/">← الرئيسية</a>{publicDeveloper?<><div className="page-title"><small>المطور</small><h1>{publicName(publicDeveloper)}</h1><p>{publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'}</p>{publicDeveloper.website_url&&<a className="secondary" href={publicDeveloper.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}</div><div className="app-grid">{developerApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!developerApps.length&&<div className="empty">لا توجد تطبيقات منشورة لهذا المطور حالياً.</div>}</>:<div className="empty">جارٍ تحميل صفحة المطور...</div>}</main>}
+
+    {route.startsWith('app/')&&<main className="inner narrow">{detail?<><a className="back" href="#/">← العودة للتطبيقات</a><article className="detail">
+      <div className="detail-top"><div className="app-icon large">{detail.icon_url?<img src={detail.icon_url} alt=""/>:initials(detail.name)}</div><div className="detail-heading"><small><a href={'#/category/'+(detail.category?.slug||'')}>{detail.category?.name_ar||'تطبيق سوري'}</a></small><h1>{detail.name}</h1><p>{detail.tagline}</p>
+        {detail.listing_source==='admin'?<><a className="publisher-link" href="#/publisher">الناشر: متجر تطبيقات سوريا</a>{detail.original_developer_name&&<small className="original-developer">المطور: {detail.original_developer_name}</small>}</>:<a className="developer-link" href={detail.developer_id?'#/developer-profile/'+detail.developer_id:'#/developer'}>المطور: {publicName(detail.developer)}</a>}
+      </div></div>
+      <div className="detail-actions"><button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><button className="secondary" onClick={()=>reportApp(detail.id)}>إبلاغ عن التطبيق</button></div>
+      <div className="platform-downloads"><h3>المنصات والتنزيل</h3>{(detail.app_platforms||[]).map(p=><div className="platform-row" key={p.id}><b>{platformNames[p.platform]}</b><div className="platform-links">{p.store_url&&<button className="primary" onClick={()=>openDownload(detail,p.platform,null)}>{p.platform==='android'?'Google Play':p.platform==='ios'?'App Store':'فتح الموقع'} ↗</button>}{p.website_url&&<button className="secondary" onClick={()=>openDownload(detail,p.platform,null)}>زيارة الموقع ↗</button>}{(detail.app_download_sources||[]).filter(s=>s.platform===p.platform&&s.status==='published').map(s=><button key={s.id} className="secondary" onClick={()=>openDownload(detail,p.platform,s)}>{s.label||('تنزيل مباشر'+(s.version_name?' · '+s.version_name:''))} ↓</button>)}</div></div>)}
+        {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published').map(v=><a key={v.id} className="primary" href={v.external_url} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
+      </div>
+      {(detail.app_screenshots||[]).length>0&&<div className="screenshots"><h3>صور التطبيق</h3><div>{detail.app_screenshots.sort((a,b)=>a.sort_order-b.sort_order).map(s=><img key={s.id} src={s.image_url} alt={s.alt_text||detail.name}/>)}</div></div>}
+      <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
+      {detail.website_url&&<a className="secondary official-site" href={detail.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}
+      <div className="notice">يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.</div>
+    </article>
+    {relatedApps.length>0&&<AppSection title="تطبيقات مشابهة" subtitle="من التصنيف نفسه" items={relatedApps}/>}
+    {detailPromoted.length>0&&<AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={detailPromoted}/>}
+    </>:<div className="empty">جارٍ تحميل تفاصيل التطبيق...</div>}</main>}
+
+    {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
+      <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
+      <label>اسم الشركة أو الجهة (اختياري)<input value={devForm.organization_name} onChange={e=>setDevForm({...devForm,organization_name:e.target.value})}/></label>
+      <div className="form-row"><label>رقم الهاتف<input value={devForm.phone} onChange={e=>setDevForm({...devForm,phone:e.target.value})}/></label><label>واتساب<input value={devForm.whatsapp} onChange={e=>setDevForm({...devForm,whatsapp:e.target.value})}/></label></div>
+      <label>الموقع الإلكتروني<input type="url" value={devForm.website_url} onChange={e=>setDevForm({...devForm,website_url:e.target.value})}/></label>
+      <label>نبذة تعريفية<textarea value={devForm.description} onChange={e=>setDevForm({...devForm,description:e.target.value})}/></label>
+      <button className="primary">إرسال طلب الاعتماد</button>{message&&<p className="message">{message}</p>}</form>}</main>}
+
+    {route==='submit'&&<main className="inner narrow"><div className="page-title"><small>{isAdmin?'إدارة التطبيقات':'بوابة المطورين'}</small><h1>{isAdmin?'إضافة تطبيق إدارياً':'إرسال تطبيق للمراجعة'}</h1><p>يمكن اختيار Android وApple والويب معاً. يمكن إضافة رابط المتجر وملف APK في الوقت نفسه.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button></div>:!isAdmin&&!isApprovedDeveloper?<div className="panel"><b>حساب مطور معتمد مطلوب</b><a className="primary" href="#/developer">طلب اعتماد مطور</a></div>:<form className="panel form" onSubmit={submitApp}>
+      <label>اسم التطبيق<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+      <label>وصف مختصر<input value={form.tagline} onChange={e=>setForm({...form,tagline:e.target.value})}/></label>
+      <label>الوصف الكامل<textarea required rows="4" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>
+      <label>التصنيف<select required value={form.category_id} onChange={e=>setForm({...form,category_id:e.target.value})}><option value="">اختر التصنيف</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></label>
+      <label>رابط الأيقونة<input type="url" value={form.icon_url} onChange={e=>setForm({...form,icon_url:e.target.value})}/></label>
+      {isAdmin&&<label>اسم المطور الحقيقي (معلومة فقط، غير قابلة للضغط)<input value={form.original_developer_name} onChange={e=>setForm({...form,original_developer_name:e.target.value})}/></label>}
+      <div className="platform-picker"><b>المنصات المتاحة</b><p>اختر منصة واحدة أو أكثر، وستظهر حقولها.</p>
+        {Object.keys(platformNames).map(platform=><label className="platform-check" key={platform}><input type="checkbox" checked={form.platforms[platform].enabled} onChange={e=>setForm({...form,platforms:{...form.platforms,[platform]:{...form.platforms[platform],enabled:e.target.checked}}})}/><span>{platformNames[platform]}</span></label>)}
+      </div>
+      {form.platforms.android.enabled&&<div className="platform-form"><h3>Android</h3><label>رابط Google Play<input type="url" placeholder="https://play.google.com/store/apps/..." value={form.platforms.android.store_url} onChange={e=>setForm({...form,platforms:{...form.platforms,android:{...form.platforms.android,store_url:e.target.value}}})}/></label><label>رابط APK خارجي (اختياري)<input type="url" placeholder="رابط تنزيل مباشر" value={form.apk_url} onChange={e=>setForm({...form,apk_url:e.target.value})}/></label><label>أو رفع ملف APK<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setForm({...form,apk_file:e.target.files?.[0]||null})}/></label>{form.apk_file&&<small>الملف المحدد: {form.apk_file.name}</small>}<div className="form-row"><label>رقم الإصدار<input value={form.version_name} onChange={e=>setForm({...form,version_name:e.target.value})}/></label><label>ملاحظات الإصدار<input value={form.release_notes} onChange={e=>setForm({...form,release_notes:e.target.value})}/></label></div></div>}
+      {form.platforms.ios.enabled&&<div className="platform-form"><h3>Apple / iOS</h3><label>رابط App Store<input required type="url" placeholder="https://apps.apple.com/..." value={form.platforms.ios.store_url} onChange={e=>setForm({...form,platforms:{...form.platforms,ios:{...form.platforms.ios,store_url:e.target.value}}})}/></label></div>}
+      {form.platforms.web.enabled&&<div className="platform-form"><h3>موقع الويب</h3><label>رابط الموقع<input required type="url" placeholder="https://example.com" value={form.platforms.web.website_url} onChange={e=>setForm({...form,platforms:{...form.platforms,web:{...form.platforms.web,website_url:e.target.value}}})}/></label></div>}
+      <div className="notice">{isAdmin?'سيتم نشر التطبيق مباشرة من حساب الإدارة.':'لن يظهر التطبيق للزوار حتى تراجعه الإدارة وتوافق عليه.'} يمكن الجمع بين رابط المتجر وملف APK.</div>
+      <button className="primary">{isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{message&&<p className="message">{message}</p>}
+    </form>}</main>}
+
+    {route==='dashboard'&&<main className="inner"><div className="page-title"><small>لوحة المطور</small><h1>إدارة تطبيقاتك</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p></div>{!session?<div className="panel">تسجيل الدخول مطلوب.</div>:!isApprovedDeveloper?<div className="panel">حساب المطور غير معتمد بعد. <a href="#/developer">متابعة طلب الاعتماد</a></div>:<>
+      <div className="stats-grid"><div><b>{myApps.length}</b><small>إجمالي التطبيقات</small></div><div><b>{myApps.filter(a=>a.status==='published').length}</b><small>منشورة</small></div><div><b>{myApps.filter(a=>a.status==='pending').length}</b><small>قيد المراجعة</small></div></div>
+      <div className="dashboard-actions"><a className="primary" href="#/submit">إضافة تطبيق جديد</a></div>
+      {myApps.map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div><a className="secondary" href={'#/app/'+app.slug}>عرض التطبيق</a></div>
+        {app.status==='published'&&<><form className="form inline-form" onSubmit={e=>submitChange(e,app)}><b>طلب تعديل بيانات التطبيق</b><label>الوصف المختصر<input value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).tagline} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),tagline:e.target.value}}))}/></label><label>الوصف الكامل<textarea value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).description} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),description:e.target.value}}))}/></label><button className="secondary">إرسال التعديل للمراجعة</button></form>
+        <button className="secondary" onClick={()=>setVersionTarget(versionTarget===app.id?null:app.id)}>إضافة إصدار جديد</button>
+        {versionTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitVersion(e,app)}><label>المنصة<select value={versionDraft.platform} onChange={e=>setVersionDraft({...versionDraft,platform:e.target.value})}><option value="android">Android</option><option value="ios">Apple</option><option value="web">ويب</option></select></label><label>رقم الإصدار<input value={versionDraft.version_name} onChange={e=>setVersionDraft({...versionDraft,version_name:e.target.value})}/></label><label>رابط ملف خارجي<input type="url" value={versionDraft.external_url} onChange={e=>setVersionDraft({...versionDraft,external_url:e.target.value})}/></label><label>أو رفع ملف<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setVersionDraft({...versionDraft,file:e.target.files?.[0]||null})}/></label><label>ملاحظات التحديث<textarea value={versionDraft.release_notes} onChange={e=>setVersionDraft({...versionDraft,release_notes:e.target.value})}/></label><button className="primary">إرسال الإصدار للمراجعة</button></form>}</>}
+      </section>)}
+      <section className="panel admin-panel"><b>تطبيقات أضافتها الإدارة ويمكنك طلب نقلها إلى حسابك</b>{apps.filter(a=>a.listing_source==='admin').map(app=><div className="review-row" key={app.id}><div><strong>{app.name}</strong><small>الناشر الحالي: متجر تطبيقات سوريا</small></div><button className="secondary" onClick={()=>requestTransfer(app)}>طلب نقل التطبيق</button></div>)}{!apps.some(a=>a.listing_source==='admin')&&<p>لا توجد تطبيقات إدارية متاحة لطلب النقل.</p>}</section>
+      {message&&<p className="message">{message}</p>}
+    </>}</main>}
+
+    {route==='admin'&&<main className="inner"><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>{!isAdmin?<div className="panel">هذه الصفحة مخصصة للإدارة فقط.</div>:<>
+      <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a></div>
+      <section className="panel admin-panel"><b>طلبات اعتماد المطورين ({adminData.developers.length})</b>{adminData.developers.map(d=><div className="review-row" key={d.id}><div><strong>{d.organization_name||d.full_name}</strong><small>{d.full_name} · {d.phone||'لا يوجد هاتف'} · واتساب {d.whatsapp||'—'}</small><small>{d.website_url||'لا يوجد موقع'}</small><p>{d.description}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateDeveloper(d.id,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateDeveloper(d.id,'rejected')}>رفض</button></div></div>)}{!adminData.developers.length&&<p>لا توجد طلبات اعتماد معلقة.</p>}</section>
+      <section className="panel admin-panel"><b>تطبيقات بانتظار المراجعة ({adminData.apps.length})</b>{adminData.apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':publicName(a.developer)}</small><p>{a.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>approveApp(a.id)}>قبول ونشر</button><button className="reject" onClick={()=>rejectApp(a.id)}>رفض</button></div></div>)}{!adminData.apps.length&&<p>لا توجد تطبيقات معلقة.</p>}</section>
+      <section className="panel admin-panel"><b>مصادر تنزيل وإصدارات جديدة ({adminData.sources.length})</b>{adminData.sources.map(s=><div className="review-row" key={s.id}><div><strong>{s.app?.name||'تطبيق'}</strong><small>{platformNames[s.platform]} · {s.version_name||'إصدار جديد'} · {s.source_type==='hosted_file'?'ملف مرفوع':'رابط خارجي'}</small></div><div className="review-actions"><button className="approve" onClick={()=>moderateSource(s.id,'published')}>اعتماد</button><button className="reject" onClick={()=>moderateSource(s.id,'rejected')}>رفض</button></div></div>)}{!adminData.sources.length&&<p>لا توجد مصادر تنزيل معلقة.</p>}</section>
+      <section className="panel admin-panel"><b>طلبات تعديل التطبيقات ({adminData.changes.length})</b>{adminData.changes.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>المطور: {publicName(item.developer)}</small><p>{item.payload?.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateChange(item,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateChange(item,'rejected')}>رفض</button></div></div>)}{!adminData.changes.length&&<p>لا توجد تعديلات معلقة.</p>}</section>
+      <section className="panel admin-panel"><b>طلبات نقل التطبيقات إلى المطورين ({adminData.transfers.length})</b>{adminData.transfers.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>طالب النقل: {publicName(item.developer)}</small><p>{item.message}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateTransfer(item,'approved')}>موافقة ونقل</button><button className="reject" onClick={()=>moderateTransfer(item,'rejected')}>رفض</button></div></div>)}{!adminData.transfers.length&&<p>لا توجد طلبات نقل معلقة.</p>}</section>
+      <section className="panel admin-panel"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">التطبيقات الرائجة</option><option value="promoted">تطبيقات ننصحك بها</option></select></label></div><button className="primary" onClick={setPromotion}>إضافة إلى القسم</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{p.placement==='trending'?'رائج':'ترشيح الإدارة'}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
+      <section className="panel admin-panel"><b>جميع التطبيقات ({apps.length})</b>{apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':'رفع مطور'} · {a.status==='published'?'منشور':'غير منشور'}</small></div><a className="secondary" href={'#/app/'+a.slug}>عرض</a></div>)}</section>
+      {message&&<p className="message">{message}</p>}
+    </>}</main>}
+
+    <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
+
+    {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>
+      {authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary">حفظ كلمة المرور</button></form></>:
+      authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary">إرسال رابط الاستعادة</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:
+      authMode==='signup'?<><b>إنشاء حساب جديد</b><p>استخدم بريدك الإلكتروني وكلمة مرور آمنة.</p><form onSubmit={signUp}><input required placeholder="الاسم الكامل" value={fullName} onChange={e=>setFullName(e.target.value)}/><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" minLength="8" required placeholder="كلمة المرور (8 أحرف على الأقل)" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">إنشاء الحساب</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>لدي حساب بالفعل</button></>:
+      <><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وكلمة المرور.</p><form onSubmit={signIn}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">تسجيل الدخول</button></form><div className="auth-links"><button className="text-button" onClick={()=>setAuthMode('reset')}>نسيت كلمة المرور؟</button><button className="text-button" onClick={()=>setAuthMode('signup')}>إنشاء حساب</button></div></>}
+      {message&&<p className="message">{message}</p>}
+    </div></div>}
+    {!isSupabaseConfigured&&<div className="dev-note">نسخة تطوير أولية — بانتظار إعداد Supabase</div>}
+  </div>
+}

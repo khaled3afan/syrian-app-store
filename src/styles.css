@@ -99,3 +99,77 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   .hero h1 { font-size: 32px; }
   .category { padding: 12px; }
 }
+
+
+/* Compact mobile discovery: prioritize published apps above the fold */
+@media (max-width: 580px) {
+  .hero {
+    padding: 28px 16px 16px;
+  }
+  .hero-visual {
+    display: none;
+  }
+  .hero-copy {
+    max-width: none;
+  }
+  .hero h1 {
+    font-size: clamp(30px, 8vw, 37px);
+    margin: 9px 0;
+  }
+  .hero p {
+    margin: 8px 0 0;
+    line-height: 1.75;
+  }
+  .hero-points {
+    margin-top: 12px;
+  }
+  .benefits {
+    display: none;
+  }
+  .section#categories {
+    margin-top: 24px;
+    margin-bottom: 24px;
+  }
+  .section#categories .section-head {
+    margin-bottom: 12px;
+  }
+  .categories {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 1px 9px;
+    margin-inline: -1px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .categories::-webkit-scrollbar {
+    display: none;
+  }
+  .category {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+  .category i {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    border-radius: 9px;
+    font-size: 17px;
+  }
+  .category b {
+    font-size: 13px;
+  }
+  .section#catalog {
+    margin-top: 28px;
+  }
+}

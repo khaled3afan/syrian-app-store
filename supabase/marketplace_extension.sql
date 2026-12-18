@@ -206,9 +206,19 @@ grant insert on public.app_download_events to anon,authenticated;
 grant select,insert,update,delete on public.promoted_apps to authenticated;
 
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
-values('app-files','app-files',true,209715200,array['application/vnd.android.package-archive','application/octet-stream'])
-on conflict(id) do update set public=true,file_size_limit=209715200,allowed_mime_types=excluded.allowed_mime_types;
+values('app-files','app-files',false,209715200,array['application/vnd.android.package-archive','application/octet-stream'])
+on conflict(id) do update set public=false,file_size_limit=209715200,allowed_mime_types=excluded.allowed_mime_types;
 
+drop policy if exists app_files_published_read on storage.objects;
+create policy app_files_published_read on storage.objects for select to anon,authenticated
+using (
+  bucket_id='app-files' and (
+    exists(select 1 from public.app_download_sources s join public.apps a on a.id=s.app_id
+      where s.storage_path=storage.objects.name and s.status='published' and a.status='published')
+    or ((select auth.uid()) is not null and (storage.foldername(name))[1]=(select auth.uid())::text)
+    or exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='admin')
+  )
+);
 drop policy if exists app_files_upload_own_folder on storage.objects;
 create policy app_files_upload_own_folder on storage.objects for insert to authenticated
 with check (

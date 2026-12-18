@@ -272,3 +272,13 @@ with check (
   and developer_id is not null
   and exists(select 1 from public.developers d where d.id=developer_id and d.user_id=(select auth.uid()) and d.status='approved')
 );
+
+-- Allow a verified developer to submit reviewed edits for their own pending,
+-- rejected, or published listings. The app itself remains read-only to them.
+drop policy if exists app_change_requests_insert on public.app_change_requests;
+create policy app_change_requests_insert on public.app_change_requests for insert to authenticated
+with check (
+  submitted_by=(select auth.uid()) and status='pending'
+  and exists(select 1 from public.developers d where d.id=developer_id and d.user_id=(select auth.uid()) and d.status='approved')
+  and exists(select 1 from public.apps a where a.id=app_id and a.developer_id=developer_id and a.status in ('pending','rejected','published'))
+);

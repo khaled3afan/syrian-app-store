@@ -361,6 +361,31 @@ export default function App() {
     await refreshCatalog();await refreshAdmin()
   }
 
+  async function saveAdminEdit(e) {
+    e.preventDefault()
+    const {id,...values}=adminEdit
+    const {error}=await supabase.from('apps').update({...values,category_id:values.category_id||null}).eq('id',id)
+    setMessage(error?'تعذر حفظ التعديلات: '+error.message:'تم تحديث بيانات التطبيق.')
+    if(!error){setAdminEdit(null);await refreshCatalog()}
+  }
+  async function archiveApp(id) {
+    if(!confirm('هل تريد أرشفة هذا التطبيق؟ لن يظهر للزوار ولن تُحذف بياناته.'))return
+    const {error}=await supabase.from('apps').update({status:'archived'}).eq('id',id)
+    setMessage(error?error.message:'تمت أرشفة التطبيق.')
+    if(!error)refreshCatalog()
+  }
+  async function createCategory(e) {
+    e.preventDefault()
+    const {error}=await supabase.from('categories').insert({name_ar:categoryForm.name_ar,slug:categoryForm.slug||slug(categoryForm.name_ar),icon:categoryForm.icon,sort_order:categories.length+1,is_active:true})
+    setMessage(error?'تعذر إضافة التصنيف: '+error.message:'تمت إضافة التصنيف.')
+    if(!error){setCategoryForm({name_ar:'',slug:'',icon:'▦'});refreshCatalog()}
+  }
+  async function updateReport(id,status) {
+    const {error}=await supabase.from('app_reports').update({status,resolved_at:status==='resolved'?new Date().toISOString():null}).eq('id',id)
+    setMessage(error?error.message:'تم تحديث حالة البلاغ.')
+    if(!error)refreshAdmin()
+  }
+
   async function setPromotion() {
     if(!promoAppId){setMessage('اختر تطبيقاً أولاً.');return}
     const {error}=await supabase.from('promoted_apps').upsert({app_id:promoAppId,placement:promoPlacement,sort_order:0,starts_at:new Date().toISOString(),is_active:true},{onConflict:'app_id,placement'})
@@ -509,7 +534,9 @@ export default function App() {
       <section className="panel admin-panel"><b>طلبات تعديل التطبيقات ({adminData.changes.length})</b>{adminData.changes.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>المطور: {publicName(item.developer)}</small><p>{item.payload?.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateChange(item,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateChange(item,'rejected')}>رفض</button></div></div>)}{!adminData.changes.length&&<p>لا توجد تعديلات معلقة.</p>}</section>
       <section className="panel admin-panel"><b>طلبات نقل التطبيقات إلى المطورين ({adminData.transfers.length})</b>{adminData.transfers.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>طالب النقل: {publicName(item.developer)}</small><p>{item.message}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateTransfer(item,'approved')}>موافقة ونقل</button><button className="reject" onClick={()=>moderateTransfer(item,'rejected')}>رفض</button></div></div>)}{!adminData.transfers.length&&<p>لا توجد طلبات نقل معلقة.</p>}</section>
       <section className="panel admin-panel"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">التطبيقات الرائجة</option><option value="promoted">تطبيقات ننصحك بها</option></select></label></div><button className="primary" onClick={setPromotion}>إضافة إلى القسم</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{p.placement==='trending'?'رائج':'ترشيح الإدارة'}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
-      <section className="panel admin-panel"><b>جميع التطبيقات ({apps.length})</b>{apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':'رفع مطور'} · {a.status==='published'?'منشور':'غير منشور'}</small></div><a className="secondary" href={'#/app/'+a.slug}>عرض</a></div>)}</section>
+      <section className="panel admin-panel"><b>البلاغات ({adminData.reports.length})</b>{adminData.reports.map(r=><div className="review-row" key={r.id}><div><strong>{r.app?.name||'تطبيق'}</strong><small>{r.reason} · {r.details||'دون تفاصيل'}</small></div><div className="review-actions"><button className="approve" onClick={()=>updateReport(r.id,'resolved')}>تم الحل</button><button className="reject" onClick={()=>updateReport(r.id,'dismissed')}>إغلاق</button></div></div>)}{!adminData.reports.length&&<p>لا توجد بلاغات مفتوحة.</p>}</section>
+      <section className="panel admin-panel"><b>إدارة التصنيفات</b><form className="form form-row" onSubmit={createCategory}><label>اسم التصنيف<input required value={categoryForm.name_ar} onChange={e=>setCategoryForm({...categoryForm,name_ar:e.target.value})}/></label><label>الأيقونة<input value={categoryForm.icon} onChange={e=>setCategoryForm({...categoryForm,icon:e.target.value})}/></label><button className="primary">إضافة تصنيف</button></form><div className="category-admin-list">{categories.map(c=><span key={c.id}>{c.icon} {c.name_ar}</span>)}</div></section>
+      <section className="panel admin-panel"><b>جميع التطبيقات ({apps.length})</b>{adminEdit&&<form className="form inline-form" onSubmit={saveAdminEdit}><b>تعديل بيانات التطبيق</b><label>اسم التطبيق<input required value={adminEdit.name} onChange={e=>setAdminEdit({...adminEdit,name:e.target.value})}/></label><label>الوصف المختصر<input value={adminEdit.tagline||''} onChange={e=>setAdminEdit({...adminEdit,tagline:e.target.value})}/></label><label>الوصف الكامل<textarea value={adminEdit.description||''} onChange={e=>setAdminEdit({...adminEdit,description:e.target.value})}/></label><label>التصنيف<select value={adminEdit.category_id||''} onChange={e=>setAdminEdit({...adminEdit,category_id:e.target.value})}><option value="">بدون تصنيف</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name_ar}</option>)}</select></label><label>اسم المطور الحقيقي<input value={adminEdit.original_developer_name||''} onChange={e=>setAdminEdit({...adminEdit,original_developer_name:e.target.value})}/></label><div className="review-actions"><button className="approve">حفظ التعديلات</button><button type="button" className="reject" onClick={()=>setAdminEdit(null)}>إلغاء</button></div></form>}{apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':'رفع مطور'} · منشور</small></div><div className="review-actions"><a className="secondary" href={'#/app/'+a.slug}>عرض</a><button className="approve" onClick={()=>setAdminEdit({id:a.id,name:a.name,tagline:a.tagline||'',description:a.description||'',category_id:a.category_id||'',original_developer_name:a.original_developer_name||''})}>تعديل</button><button className="reject" onClick={()=>archiveApp(a.id)}>أرشفة</button></div></div>)}</section>
       {message&&<p className="message">{message}</p>}
     </>}</main>}
 

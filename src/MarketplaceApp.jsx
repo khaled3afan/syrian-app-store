@@ -51,6 +51,7 @@ export default function App() {
   const [adminEdit,setAdminEdit] = useState(null)
   const [categoryForm,setCategoryForm] = useState({name_ar:'',slug:'',icon:'▦'})
   const [loading,setLoading] = useState(true)
+  const [catalogError,setCatalogError] = useState('')
   const [query,setQuery] = useState('')
   const [category,setCategory] = useState('all')
   const [route,setRoute] = useState(/(?:^|[&#?])type=recovery(?:&|$)/i.test(location.hash+location.search) ? 'reset-password' : (location.hash.replace(/^#\/?/, '') || 'home'))
@@ -100,6 +101,7 @@ export default function App() {
       supabase.from('app_categories').select('app_id,category_id')
     ])
     const categoryRows=!c.error?(c.data||[]):categories
+    setCatalogError([c.error&&('التصنيفات: '+c.error.message),a.error&&('التطبيقات: '+a.error.message),ac.error&&('ربط التصنيفات: '+ac.error.message)].filter(Boolean).join(' | '))
     if (!c.error) setCategories(c.data || [])
     if (!a.error) {
       const linksByApp={}
@@ -524,7 +526,7 @@ export default function App() {
         <div className="hero-visual"><div className="halo"></div><div className="phone"><div className="speaker"></div><div className="phone-title">تطبيقات سوريا</div><div className="phone-icons"><i>🏛️</i><i>💳</i><i>🛍️</i><i>🚚</i></div><div className="phone-line"></div><div className="phone-line short"></div><div className="phone-line"></div></div><span className="float-tag tag-a">مصادر موثوقة</span><span className="float-tag tag-b">صنع في سوريا</span></div>
       </section>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
-      {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>
+      {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل: {catalogError}</div>}
         {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={['government','communication'].includes(section.key)||categoriesView.some(c=>c.slug===section.key)?'category':'grid'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}

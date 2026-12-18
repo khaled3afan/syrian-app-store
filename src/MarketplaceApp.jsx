@@ -154,6 +154,11 @@ export default function App() {
     return () => window.removeEventListener('hashchange',sync)
   }, [])
 
+  // Every route change should start at the top, including app-to-app navigation from related apps.
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [route])
+
   useEffect(() => {
     async function loadMyApps() {
       if (!developer || !session || !supabase) { setMyApps([]); return }

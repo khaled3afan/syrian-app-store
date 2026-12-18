@@ -345,3 +345,44 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
   .app-list{grid-template-columns:1fr;gap:9px}
   .app-list .app-card{min-height:76px}
 }
+
+
+/* Full categories page: a complete two-column vertical grid, not the homepage shelf */
+.category-page {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-auto-flow: row !important;
+  grid-auto-columns: auto !important;
+  overflow: visible !important;
+  overflow-x: visible !important;
+  overflow-y: visible !important;
+  padding: 0 !important;
+  margin-inline: 0 !important;
+  scroll-snap-type: none !important;
+  gap: 12px !important;
+}
+.category-page .category {
+  width: 100%;
+  min-width: 0;
+  min-height: 86px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  white-space: normal;
+  padding: 14px;
+  gap: 12px;
+}
+.category-page .category b {
+  white-space: normal;
+  line-height: 1.6;
+}
+@media (max-width: 580px) {
+  .category-page {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .category-page .category {
+    min-height: 78px;
+    padding: 11px;
+  }
+}

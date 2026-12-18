@@ -94,7 +94,7 @@ export default function App() {
     setLoading(true)
     const [c,a,d,p,e,ac] = await Promise.all([
       supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
-      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
+      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories!apps_category_id_fkey(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
       supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
       supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
       supabase.from('app_download_events').select('app_id'),
@@ -166,7 +166,7 @@ export default function App() {
   useEffect(() => {
     async function loadDetail() {
       if (!route.startsWith('app/') || !supabase) { setDetail(null); return }
-      const {data} = await supabase.from('apps').select('*,category:categories(id,name_ar,slug),developer:developers(id,full_name,organization_name,website_url,description),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*)').eq('slug',decodeURIComponent(route.slice(4))).eq('status','published').maybeSingle()
+      const {data} = await supabase.from('apps').select('*,category:categories!apps_category_id_fkey(id,name_ar,slug),developer:developers(id,full_name,organization_name,website_url,description),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*)').eq('slug',decodeURIComponent(route.slice(4))).eq('status','published').maybeSingle()
       setDetail(data || null)
     }
     loadDetail()

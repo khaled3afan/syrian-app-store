@@ -55,6 +55,7 @@ export default function App() {
   const [loading,setLoading] = useState(true)
   const [catalogError,setCatalogError] = useState('')
   const [query,setQuery] = useState('')
+  const [searchFocus,setSearchFocus] = useState(false)
   const [category,setCategory] = useState('all')
   const [route,setRoute] = useState(/(?:^|[&#?])type=recovery(?:&|$)/i.test(location.hash+location.search) ? 'reset-password' : (location.hash.replace(/^#\/?/, '') || 'home'))
   const [detail,setDetail] = useState(null)
@@ -160,6 +161,12 @@ export default function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [route])
+
+  useEffect(() => {
+    if (!searchFocus || route !== 'home') return
+    document.querySelector('.store-hero .search input')?.focus()
+    setSearchFocus(false)
+  }, [route, searchFocus])
 
   useEffect(() => {
     async function loadMyApps() {
@@ -548,7 +555,7 @@ export default function App() {
       <div className="store-shortcuts"><a href="#/categories">استكشاف التصنيفات</a><a href="#trending">اختيارات المتجر</a><a href="#popular">الأكثر تحميلاً</a><a href="#new">أُضيفت حديثاً</a></div>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
       {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل: {catalogError}</div>}
-        {homeSections.map(section=><AppSection key={section.key} id={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={section.key==='popular'?'shelf':section.key==='government'||categoriesView.some(c=>c.slug===section.key)?'tile':'list'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
+        {homeSections.map((section,index)=>{const categoryIndex=categoriesView.findIndex(c=>c.slug===section.key);const layout=section.key==='trending'?'grid':section.key==='government'?'tile':section.key==='popular'||section.key==='new'?'shelf':section.key==='communication'?'list':(['compact','grid','shelf','list'][Math.max(0,categoryIndex)%4]);return <AppSection key={section.key} id={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={layout} href={categoryIndex>=0?'#/category/'+section.key:'#/categories'}/>})}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}
       <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
@@ -646,9 +653,8 @@ export default function App() {
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
       <a className={route==='home'?'active':''} href="#/"><span>⌂</span><small>الرئيسية</small></a>
       <a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories"><span>▦</span><small>التصنيفات</small></a>
-      <a href="#/" onClick={()=>window.scrollTo({top:0,behavior:'smooth'})}><span>⌕</span><small>بحث</small></a>
-      <a className={route==='developer'?'active':''} href="#/developer"><span>♙</span><small>للمطورين</small></a>
-      {session?<a href="#/dashboard"><span>◉</span><small>حسابي</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><span>◉</span><small>حسابي</small></button>}
+      <button type="button" onClick={()=>{setSearchFocus(true);if(route!=='home')location.hash='/';else document.querySelector('.store-hero .search input')?.focus()}}><span>⌕</span><small>بحث</small></button>
+      {session?<a className={isAdmin?'active':''} href={isAdmin?'#/admin':'#/dashboard'}><span>{isAdmin?'⚙':'◉'}</span><small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><span>◉</span><small>حسابي</small></button>}
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

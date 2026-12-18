@@ -386,3 +386,181 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
     padding: 11px;
   }
 }
+
+
+/* Google Play-inspired storefront refinement */
+.header {
+  background: rgba(255,255,255,.96);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 2px 12px rgba(25,60,38,.035);
+}
+.header nav a {
+  padding: 10px 13px;
+  border-radius: 999px;
+  transition: background .18s ease, color .18s ease;
+}
+.header nav a.active,
+.header nav a:hover {
+  color: #176b45;
+  background: #e8f4ec;
+}
+.store-hero {
+  display: block;
+  min-height: 0;
+  padding-top: 46px;
+  padding-bottom: 40px;
+  background: linear-gradient(115deg,#f0f7f1 0%,#e5f2e9 52%,#f7faf7 100%);
+  color: #183b29;
+}
+.store-hero .hero-copy { max-width: 760px; margin: 0 auto; }
+.store-hero .eyebrow { color: #47785b; }
+.store-hero h1 {
+  color: #183b29;
+  font-size: clamp(30px,4vw,44px);
+  line-height: 1.25;
+  margin: 8px 0;
+  letter-spacing: -.7px;
+}
+.store-hero p { color: #5d7565; max-width: 650px; margin: 10px 0; }
+.store-hero .search-wrap { max-width: 760px; }
+.store-hero .search {
+  height: 60px;
+  border: 1px solid #d7e6db;
+  border-radius: 999px;
+  box-shadow: 0 5px 20px rgba(25,60,38,.06);
+  padding-inline: 18px;
+}
+.store-hero .search button {
+  border-radius: 999px;
+  padding-inline: 22px;
+}
+.store-hero .hero-points { color: #587461; }
+.store-shortcuts {
+  width: min(1100px,calc(100% - 40px));
+  margin: 22px auto 4px;
+  display: flex;
+  gap: 9px;
+  overflow-x: auto;
+  padding: 3px 1px 9px;
+  scrollbar-width: none;
+}
+.store-shortcuts::-webkit-scrollbar { display: none; }
+.store-shortcuts a {
+  flex: 0 0 auto;
+  padding: 10px 16px;
+  border: 1px solid #dce8df;
+  border-radius: 999px;
+  background: #fff;
+  color: #315b43;
+  font-size: 12px;
+  font-weight: 600;
+}
+.store-shortcuts a:hover { background: #edf6ef; border-color: #b9d2c0; }
+.discovery-section { margin-top: 34px; margin-bottom: 38px; }
+.discovery-section .section-head { align-items: center; }
+.discovery-section .section-head h2 { font-size: 22px; }
+.discovery-section .section-head>a { padding: 8px 12px; border-radius: 999px; background: #eef6f0; color: #286044; font-weight: 700; }
+.app-card {
+  border-radius: 16px;
+  border-color: #e7eee8;
+  box-shadow: 0 2px 9px rgba(24,59,41,.025);
+}
+.app-card:hover { box-shadow: 0 8px 22px rgba(24,59,41,.08); }
+.app-tile { border-radius: 18px; }
+.app-tile .app-icon { border-radius: 20px; }
+.app-list .app-card { min-height: 84px; }
+.detail {
+  border-radius: 22px;
+  padding: clamp(20px,4vw,34px);
+}
+.detail-top { align-items: flex-start; }
+.app-icon.large {
+  width: 92px;
+  height: 92px;
+  border-radius: 23px;
+  box-shadow: 0 5px 18px rgba(24,59,41,.10);
+}
+.detail-top h1 { font-size: clamp(23px,3vw,30px); }
+.detail-heading>small { font-size: 12px; }
+.detail-heading>p { font-size: 13px; line-height: 1.7; }
+.detail-actions { align-items: center; margin: 22px 0 14px; }
+.detail-actions .detail-install {
+  min-width: 170px;
+  min-height: 46px;
+  border-radius: 999px;
+  font-size: 14px;
+  box-shadow: 0 5px 15px rgba(29,87,66,.16);
+}
+.detail-facts { display:flex; flex-wrap:wrap; gap:8px; margin: 10px 0 20px; }
+.detail-facts span {
+  border: 1px solid #dce8df;
+  background: #f5faf6;
+  color: #587461;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+.platform-downloads,.screenshots,.description { border-color:#e8eee9; }
+.screenshots img { height: 250px; border-radius: 17px; }
+.mobile-store-nav { display:none; }
+
+@media (max-width: 580px) {
+  body { padding-bottom: 76px; }
+  .header { height: 64px; padding-inline: 14px; }
+  .header nav { display:none; }
+  .header .brand small { display:none; }
+  .header .user-actions { display:none; }
+  .header .small-button { border-radius:999px; }
+  .store-hero { padding: 30px 16px 24px; }
+  .store-hero h1 { font-size: 29px; }
+  .store-hero p { font-size: 13px; line-height: 1.8; }
+  .store-hero .search { height: 54px; }
+  .store-hero .hero-points { gap: 13px; flex-wrap:wrap; font-size: 11px; }
+  .store-shortcuts { width:calc(100% - 26px); margin-top:15px; }
+  .store-shortcuts a { font-size: 12px; padding: 10px 14px; }
+  .discovery-section { margin: 27px auto; }
+  .discovery-section .section-head h2 { font-size: 19px; }
+  .discovery-section .section-head>a { font-size: 11px; }
+  .detail { padding: 18px; border-radius: 18px; }
+  .app-icon.large { width: 76px; height: 76px; border-radius: 19px; }
+  .detail-top { gap: 13px; }
+  .detail-top h1 { font-size: 22px; }
+  .detail-actions { display:grid; grid-template-columns:1fr 1fr; }
+  .detail-actions .detail-install { grid-column:1 / -1; width:100%; }
+  .screenshots img { height: 220px; max-width: 82%; }
+  .mobile-store-nav {
+    position:fixed;
+    z-index:25;
+    display:grid;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    align-items:center;
+    left:0; right:0; bottom:0;
+    min-height:68px;
+    padding:6px 7px max(6px,env(safe-area-inset-bottom));
+    background:rgba(255,255,255,.97);
+    border-top:1px solid #e3ebe5;
+    box-shadow:0 -5px 20px rgba(20,50,32,.07);
+    backdrop-filter:blur(14px);
+  }
+  .mobile-store-nav a,.mobile-store-nav button {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:3px;
+    min-width:0;
+    border:0;
+    background:transparent;
+    color:#75877b;
+    padding:4px 2px;
+  }
+  .mobile-store-nav span { font-size:22px; line-height:1.1; }
+  .mobile-store-nav small { font-size:10px; }
+  .mobile-store-nav .active { color:#176b45; }
+  .mobile-store-nav .active span {
+    background:#e4f2e8;
+    border-radius:999px;
+    min-width:54px;
+    padding:4px 15px;
+  }
+}

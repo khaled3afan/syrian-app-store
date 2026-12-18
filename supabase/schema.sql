@@ -175,7 +175,10 @@ with check (exists(select 1 from public.profiles p where p.id=(select auth.uid()
 -- Developer applications.
 drop policy if exists developers_read_own_or_admin on public.developers;
 create policy developers_read_own_or_admin on public.developers for select to authenticated
-using (user_id=(select auth.uid()) or exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='admin'));
+using (user_id=(select auth.uid()) or status='approved' or exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='admin'));
+drop policy if exists developers_public_approved_read on public.developers;
+create policy developers_public_approved_read on public.developers for select to anon
+using (status='approved');
 drop policy if exists developers_apply_own on public.developers;
 create policy developers_apply_own on public.developers for insert to authenticated
 with check (user_id=(select auth.uid()) and status='pending');
@@ -263,6 +266,8 @@ using(exists(select 1 from public.profiles p where p.id=(select auth.uid()) and 
 with check(exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='admin'));
 
 grant select on public.categories,public.apps,public.app_versions,public.app_screenshots to anon,authenticated;
+grant insert,update,delete on public.categories to authenticated;
+grant select on public.developers to anon,authenticated;
 grant select on public.profiles to authenticated;
 grant select,insert,update,delete on public.favorites to authenticated;
 grant select,insert,update on public.developers to authenticated;

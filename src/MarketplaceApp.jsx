@@ -29,9 +29,9 @@ function AppCard({app,compact=false,tile=false}) {
   </a>
 }
 
-function AppSection({title,subtitle,items,layout='grid',href='#/categories'}) {
+function AppSection({id,title,subtitle,items,layout='grid',href='#/categories'}) {
   if (!items?.length) return null
-  return <section className="section discovery-section">
+  return <section id={id} className="section discovery-section">
     <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href={href}>عرض الكل ←</a></div>
     <div className={layout==='shelf'?'app-shelf':layout==='tile'?'app-tile-grid':layout==='list'?'app-list':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'} tile={layout==='tile'}/>)}</div>
   </section>
@@ -215,6 +215,7 @@ export default function App() {
   const homeSections = useMemo(()=>{
     const used=new Set(); const sections=[]
     const add=(key,title,subtitle,items)=>{const unique=(items||[]).filter(app=>!used.has(app.id)).slice(0,6);unique.forEach(app=>used.add(app.id));if(unique.length)sections.push({key,title,subtitle,items:unique})}
+    add('trending','اختيارات المتجر','تطبيقات اختارتها إدارة المتجر',trendingApps)
     const government=categoriesView.find(c=>c.slug==='government'||c.name_ar.includes('حكومي'))
     const communication=categoriesView.find(c=>c.slug==='communication'||c.name_ar.includes('اتصالات'))
     if(government)add('government','تطبيقات حكومية','الخدمات والمنصات الرسمية',apps.filter(a=>(a.category_ids||[]).includes(government.id)||a.category_id===government.id))
@@ -222,9 +223,8 @@ export default function App() {
     if(communication)add('communication','تطبيقات الاتصالات والشبكة','الاتصالات والخدمات الرقمية',apps.filter(a=>(a.category_ids||[]).includes(communication.id)||a.category_id===communication.id))
     categoriesView.filter(c=>c.id!==government?.id&&c.id!==communication?.id).forEach(c=>add(c.slug,c.name_ar,'تطبيقات ضمن هذا المجال',apps.filter(a=>(a.category_ids||[]).includes(c.id)||a.category_id===c.id)))
     add('new','أُضيفت حديثاً','أحدث التطبيقات المنشورة',newApps)
-    add('recommended','ترشيحات المتجر','اختيارات إدارة المتجر',promotedApps)
     return sections
-  },[apps,categoriesView,popularApps,newApps,promotedApps])
+  },[apps,categoriesView,popularApps,newApps,promotedApps,trendingApps])
 
   async function signIn(e) {
     e.preventDefault(); setMessage('')
@@ -537,18 +537,18 @@ export default function App() {
   return <div className="shell">
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
-      <nav><a href="#/">الرئيسية</a><a href="#/categories">التصنيفات</a><a href="#/developer">للمطورين</a></nav>
+      <nav><a className={route==='home'?'active':''} href="#/">الرئيسية</a><a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} href="#/developer">للمطورين</a></nav>
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}{developer&&<a href="#/dashboard">لوحتي</a>}<span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
     {route==='home'&&<main>
-      <section className="hero">
-        <div className="hero-copy"><span className="eyebrow">منصة التطبيقات السورية</span><h1>كل التطبيقات السورية،<br/><em>في مكان واحد.</em></h1><p>اكتشف التطبيقات والخدمات الرقمية المرتبطة بسوريا، وتوجه إلى مصادر التنزيل الرسمية والموثوقة.</p>{searchBox}<div className="hero-points"><span>✓ مراجعة قبل النشر</span><span>↗ مصادر تنزيل واضحة</span></div></div>
-        <div className="hero-visual"><div className="halo"></div><div className="phone"><div className="speaker"></div><div className="phone-title">تطبيقات سوريا</div><div className="phone-icons"><i>🏛️</i><i>💳</i><i>🛍️</i><i>🚚</i></div><div className="phone-line"></div><div className="phone-line short"></div><div className="phone-line"></div></div><span className="float-tag tag-a">مصادر موثوقة</span><span className="float-tag tag-b">صنع في سوريا</span></div>
-      </section>
+      <section className="hero store-hero">
+        <div className="hero-copy"><span className="eyebrow">متجر تطبيقات سوريا</span><h1>اكتشف تطبيقك التالي.</h1><p>تطبيقات وخدمات سورية في مكان واحد، مع معلومات واضحة وروابط تنزيل موثوقة.</p>{searchBox}<div className="hero-points"><span>✓ تطبيقات تمت مراجعتها</span><span>↗ روابط ومصادر واضحة</span></div></div>
+       </section>
+      <div className="store-shortcuts"><a href="#/categories">استكشاف التصنيفات</a><a href="#trending">اختيارات المتجر</a><a href="#popular">الأكثر تحميلاً</a><a href="#new">أُضيفت حديثاً</a></div>
       <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
       {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل: {catalogError}</div>}
-        {homeSections.map(section=><AppSection key={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={section.key==='popular'?'shelf':section.key==='government'||categoriesView.some(c=>c.slug===section.key)?'tile':'list'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
+        {homeSections.map(section=><AppSection key={section.key} id={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={section.key==='popular'?'shelf':section.key==='government'||categoriesView.some(c=>c.slug===section.key)?'tile':'list'} href={categoriesView.some(c=>c.slug===section.key)?'#/category/'+section.key:'#/categories'}/>)}
         {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
       </>}
       <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
@@ -566,7 +566,8 @@ export default function App() {
       <div className="detail-top"><div className="app-icon large">{detail.icon_url?<img src={detail.icon_url} alt=""/>:initials(detail.name)}</div><div className="detail-heading"><small><a href={'#/category/'+(detail.category?.slug||'')}>{detail.category?.name_ar||'تطبيق سوري'}</a></small><h1>{detail.name}</h1><p>{detail.tagline}</p>
         {detail.listing_source==='admin'?<><a className="publisher-link" href="#/publisher">الناشر: متجر تطبيقات سوريا</a>{detail.original_developer_name&&<small className="original-developer">المطور: {detail.original_developer_name}</small>}</>:<a className="developer-link" href={detail.developer_id?'#/developer-profile/'+detail.developer_id:'#/developer'}>المطور: {publicName(detail.developer)}</a>}
       </div></div>
-      <div className="detail-actions">{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ تعديل التطبيق</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><button className="secondary" onClick={()=>reportApp(detail.id)}>إبلاغ عن التطبيق</button></div>
+      <div className="detail-actions">{detail.app_platforms?.length>0&&<button className="primary detail-install" onClick={()=>{const p=detail.app_platforms.find(x=>x.platform==='android')||detail.app_platforms[0];openDownload(detail,p.platform,null)}}>تنزيل التطبيق ↓</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ تعديل التطبيق</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><button className="secondary" onClick={()=>reportApp(detail.id)}>إبلاغ عن التطبيق</button></div>
+      <div className="detail-facts">{(detail.app_platforms||[]).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}<span>مصدر تنزيل موضح</span></div>
       <div className="platform-downloads"><h3>المنصات والتنزيل</h3>{(detail.app_platforms||[]).map(p=><div className="platform-row" key={p.id}><b>{platformNames[p.platform]}</b><div className="platform-links">{p.store_url&&<button className="primary" onClick={()=>openDownload(detail,p.platform,null)}>{p.platform==='android'?'Google Play':p.platform==='ios'?'App Store':'فتح الموقع'} ↗</button>}{p.website_url&&<button className="secondary" onClick={()=>openDownload(detail,p.platform,null)}>زيارة الموقع ↗</button>}{(detail.app_download_sources||[]).filter(s=>s.platform===p.platform&&s.status==='published').map(s=><button key={s.id} className="secondary" onClick={()=>openDownload(detail,p.platform,s)}>{s.label||('تنزيل مباشر'+(s.version_name?' · '+s.version_name:''))} ↓</button>)}</div></div>)}
         {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published').map(v=><a key={v.id} className="primary" href={v.external_url} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
       </div>

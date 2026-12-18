@@ -688,3 +688,5 @@ footer{background:var(--dark);color:#fff;padding:28px max(22px,calc((100% - 1100
 .admin-workspace[data-admin-tab="overview"] .admin-quick-links{display:flex}
 .admin-workspace[data-admin-tab="overview"] .admin-overview-grid{display:grid}
 @media(max-width:580px){.admin-tabs{margin-inline:-4px;padding-inline:4px}.admin-tabs button{padding:9px 12px;font-size:11px}.admin-workspace .admin-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.detail-facts .detail-tag{background:#f2f5ff;border-color:#dce2fb;color:#4b568d}

@@ -208,13 +208,6 @@ export default function App() {
         return
       }
 
-      // Refreshing an access token must not clear the loaded profile or make
-      // protected routes briefly appear unauthorized.
-      if (event === 'TOKEN_REFRESHED') {
-        setAuthReady(true)
-        return
-      }
-
       setAuthReady(false)
       queueMicrotask(async () => {
         if (!active || version !== authEventVersion.current) return

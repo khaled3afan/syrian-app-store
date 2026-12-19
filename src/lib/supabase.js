@@ -16,7 +16,6 @@ export const supabase = isSupabaseConfigured
         persistSession: true,
         detectSessionInUrl: true,
         storage: window.localStorage,
-        storageKey: 'syrian-app-store-auth'
       }
     })
   : null

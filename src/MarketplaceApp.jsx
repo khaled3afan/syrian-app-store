@@ -20,6 +20,14 @@ const slug = s => s.toLowerCase().trim().replace(/[^a-z0-9\u0600-\u06ff]+/g,'-')
 const initials = s => (s || '؟').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('')
 const normalize = s => String(s || '').toLocaleLowerCase('ar').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[ً-ْ]/g,'').trim()
 const publicName = d => d?.organization_name || d?.full_name || 'مطور التطبيق'
+const readAppRoute = () => {
+  const raw = location.hash || ''
+  const authText = location.search + '&' + raw
+  const query = new URLSearchParams(location.search)
+  if (query.get('auth') === 'reset' || /(?:^|[&#?])type=recovery(?:&|$)/i.test(authText) || /error_code=otp_expired/i.test(authText)) return 'reset-password'
+  const routePart = raw.split('#')[1]?.replace(/^\/?/, '') || ''
+  return routePart.split(/[?&]/)[0] || 'home'
+}
 
 function AppCard({app,compact=false,tile=false}) {
   return <a className={'app-card'+(compact?' compact-card':'')+(tile?' app-tile':'')} href={'#/app/'+encodeURIComponent(app.slug)}>
@@ -63,7 +71,7 @@ export default function App() {
   const [query,setQuery] = useState('')
   const [searchFocus,setSearchFocus] = useState(false)
   const [category,setCategory] = useState('all')
-  const [route,setRoute] = useState(/(?:^|[&#?])type=recovery(?:&|$)/i.test(location.hash+location.search) ? 'reset-password' : (location.hash.replace(/^#\/?/, '') || 'home'))
+  const [route,setRoute] = useState(readAppRoute)
   const [detail,setDetail] = useState(null)
   const [publicDeveloper,setPublicDeveloper] = useState(null)
   const [message,setMessage] = useState('')
@@ -170,9 +178,19 @@ export default function App() {
 
   useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
   useEffect(() => {
-    const sync = () => setRoute(location.hash.replace(/^#\/?/,'') || 'home')
+    const sync = () => setRoute(readAppRoute())
     window.addEventListener('hashchange',sync)
     return () => window.removeEventListener('hashchange',sync)
+  }, [])
+  useEffect(() => {
+    const authText = location.search + '&' + (location.hash || '')
+    if (/error_code=otp_expired/i.test(authText)) {
+      setRoute('reset-password')
+      setMessage('انتهت صلاحية رابط الاستعادة أو سبق استخدامه. اطلب رابطاً جديداً وافتح أحدث رسالة وصلتك.')
+    } else if (/error=access_denied/i.test(authText) && /type=recovery/i.test(authText)) {
+      setRoute('reset-password')
+      setMessage('تعذر التحقق من رابط الاستعادة. اطلب رابطاً جديداً وحاول مرة أخرى.')
+    }
   }, [])
 
   // Every route change should start at the top, including app-to-app navigation from related apps.
@@ -265,7 +283,7 @@ export default function App() {
   }
   async function sendRecovery(e) {
     e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} setRecoveryBusy(true)
-    try { const redirectTo=location.origin+location.pathname+'#/reset-password'; const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}); setMessage(error?'تعذر إرسال رابط الاستعادة: '+error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور. افتح الرابط من نفس المتصفح لإكمال العملية.') }
+    try { const redirectUrl=new URL(location.href); redirectUrl.searchParams.set('auth','reset'); redirectUrl.hash=''; const redirectTo=redirectUrl.toString(); const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}); setMessage(error?'تعذر إرسال رابط الاستعادة: '+error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور. افتح الرابط من نفس المتصفح لإكمال العملية.') }
     catch(error){setMessage('حدث خطأ أثناء إرسال الرابط: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
   async function updatePassword(e) {

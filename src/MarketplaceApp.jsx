@@ -23,8 +23,9 @@ const publicName = d => d?.organization_name || d?.full_name || 'مطور الت
 const readAppRoute = () => {
   const raw = location.hash || ''
   const authText = location.search + '&' + raw
-  const query = new URLSearchParams(location.search)
-  if (query.get('auth') === 'reset' || /(?:^|[&#?])type=recovery(?:&|$)/i.test(authText) || /error_code=otp_expired/i.test(authText)) return 'reset-password'
+  const isRecoveryCallback = /(?:^|[&#?])type=recovery(?:&|$)/i.test(authText)
+  const isExpiredRecovery = /error_code=otp_expired/i.test(authText) || (/error=access_denied/i.test(authText) && /type=recovery/i.test(authText))
+  if (isRecoveryCallback || isExpiredRecovery || raw.includes('#/reset-password')) return 'reset-password'
   const routePart = raw.split('#')[1]?.replace(/^\/?/, '') || ''
   return routePart.split(/[?&]/)[0] || 'home'
 }
@@ -52,6 +53,7 @@ export default function App() {
   const [promotions,setPromotions] = useState([])
   const [downloadEvents,setDownloadEvents] = useState([])
   const [session,setSession] = useState(null)
+  const [authReady,setAuthReady] = useState(false)
   const [profile,setProfile] = useState(null)
   const [developer,setDeveloper] = useState(null)
   const [myApps,setMyApps] = useState([])
@@ -89,6 +91,7 @@ export default function App() {
   const [changeDrafts,setChangeDrafts] = useState({})
   const [recoveryPassword,setRecoveryPassword] = useState('')
   const [recoveryBusy,setRecoveryBusy] = useState(false)
+  const [recoveryMode,setRecoveryMode] = useState(false)
   const [favorites,setFavorites] = useState([])
   const [profileName,setProfileName] = useState('')
   const [profileSaving,setProfileSaving] = useState(false)
@@ -158,22 +161,53 @@ export default function App() {
 
   useEffect(() => {
     refreshCatalog()
-    if (!supabase) return
-    supabase.auth.getSession().then(({data}) => {
-      setSession(data.session)
-      loadProfile(data.session?.user)
-    })
+    if (!supabase) { setAuthReady(true); return }
+    let active = true
+    const recoveryMarker = 'syrian-app-store-recovery'
+    const recoveryCallback = /(?:^|[&#?])type=recovery(?:&|$)/i.test(location.search + '&' + (location.hash || ''))
+    if (recoveryCallback) {
+      setRecoveryMode(true)
+      sessionStorage.setItem(recoveryMarker, '1')
+      setRoute('reset-password')
+    } else if (sessionStorage.getItem(recoveryMarker) === '1') {
+      setRecoveryMode(true)
+      if (location.hash === '#/reset-password') setRoute('reset-password')
+    }
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,next) => {
+      if (!active) return
       setSession(next)
+      setAuthReady(true)
       if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true)
+        sessionStorage.setItem(recoveryMarker, '1')
         setAuthMode('recovery')
         setLoginOpen(false)
         setRoute('reset-password')
-        history.replaceState(null, '', location.pathname + location.search + '#/reset-password')
+        history.replaceState(null, '', location.pathname + '?auth=reset#/reset-password')
+      } else if (event === 'SIGNED_OUT') {
+        setRecoveryMode(false)
+        sessionStorage.removeItem(recoveryMarker)
       }
-      queueMicrotask(() => loadProfile(next?.user))
+      queueMicrotask(() => { if (active) loadProfile(next?.user) })
     })
-    return () => subscription.unsubscribe()
+    supabase.auth.getSession().then(({data,error}) => {
+      if (!active) return
+      const currentSession = data?.session || null
+      setSession(currentSession)
+      setAuthReady(true)
+      if (error) setMessage('تعذر استعادة جلسة الدخول: ' + error.message)
+      if (!currentSession && !recoveryCallback) {
+        setRecoveryMode(false)
+        sessionStorage.removeItem(recoveryMarker)
+      }
+      loadProfile(currentSession?.user)
+    }).catch(error => {
+      if (!active) return
+      setSession(null)
+      setAuthReady(true)
+      setMessage('تعذر التحقق من جلسة الدخول: ' + (error?.message || 'خطأ غير معروف'))
+    })
+    return () => { active = false; subscription.unsubscribe() }
   }, [])
 
   useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
@@ -273,7 +307,16 @@ export default function App() {
     e.preventDefault(); setMessage('')
     const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password})
     setMessage(error?error.message:'تم تسجيل الدخول.')
-    if(!error) setLoginOpen(false)
+    if(!error) {
+      setLoginOpen(false)
+      setRecoveryMode(false)
+      sessionStorage.removeItem('syrian-app-store-recovery')
+      if (new URLSearchParams(location.search).has('auth')) {
+        const cleanUrl = new URL(location.href)
+        cleanUrl.searchParams.delete('auth')
+        history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + (location.hash || '#/'))
+      }
+    }
   }
   async function signUp(e) {
     e.preventDefault(); setMessage('')
@@ -288,7 +331,7 @@ export default function App() {
   }
   async function updatePassword(e) {
     e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} if(recoveryPassword.length<8){setMessage('يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.');return} setRecoveryBusy(true)
-    try { const {data:{session:activeSession},error:sessionError}=await supabase.auth.getSession(); if(sessionError){setMessage('تعذر التحقق من جلسة الاستعادة: '+sessionError.message);return} if(!activeSession){setMessage('رابط استعادة كلمة المرور غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً من خيار «نسيت كلمة المرور؟».');return} const {data,error}=await supabase.auth.updateUser({password:recoveryPassword}); if(error){setMessage('تعذر تحديث كلمة المرور: '+error.message);return} if(!data?.user){setMessage('لم يتم تأكيد تحديث كلمة المرور. أعد فتح رابط الاستعادة الذي وصلك بالبريد.');return} setMessage('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.'); setRecoveryPassword(''); setAuthMode('login'); await supabase.auth.signOut(); setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');history.replaceState(null,'',location.pathname+location.search+'#/');setLoginOpen(true) }
+    try { const {data:{session:activeSession},error:sessionError}=await supabase.auth.getSession(); if(sessionError){setMessage('تعذر التحقق من جلسة الاستعادة: '+sessionError.message);return} if(!activeSession){setMessage('رابط استعادة كلمة المرور غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً من خيار «نسيت كلمة المرور؟».');return} const {data,error}=await supabase.auth.updateUser({password:recoveryPassword}); if(error){setMessage('تعذر تحديث كلمة المرور: '+error.message);return} if(!data?.user){setMessage('لم يتم تأكيد تحديث كلمة المرور. أعد فتح رابط الاستعادة الذي وصلك بالبريد.');return} setMessage('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.'); setRecoveryPassword(''); setAuthMode('login'); setRecoveryMode(false); sessionStorage.removeItem('syrian-app-store-recovery'); await supabase.auth.signOut(); setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('auth');history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+'#/');setLoginOpen(true) }
     catch(error){setMessage('حدث خطأ أثناء تحديث كلمة المرور: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
 
@@ -722,7 +765,7 @@ export default function App() {
       <button className="primary">{isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
-    {route==='dashboard'&&<main className="inner"><div className="page-title"><small>لوحة المطور</small><h1>إدارة تطبيقاتك</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p></div>{!session?<div className="panel">تسجيل الدخول مطلوب.</div>:!developer?<><div className="page-title"><small>الحساب الشخصي</small><h1>حسابي</h1><p>إدارة بياناتك الشخصية في متجر تطبيقات سوريا.</p></div><section className="panel form"><b>بيانات الحساب</b><form className="form" onSubmit={saveProfile}><label>الاسم الظاهر<input required value={profileName} onChange={e=>setProfileName(e.target.value)}/></label><label>البريد الإلكتروني<input type="email" value={session.user.email||''} disabled readOnly/></label><button className="primary" disabled={profileSaving}>{profileSaving?'جارٍ الحفظ...':'حفظ التعديلات'}</button></form></section><section className="panel"><b>هل أنت مطور تطبيقات؟</b><p>حسابك حالياً مستخدم عادي. لا يتم إنشاء حساب مطور إلا عندما تطلب ذلك بنفسك.</p><a className="primary" href="#/developer">طلب اعتماد مطور</a></section><section className="panel"><b>أمان الحساب</b><button className="secondary" onClick={()=>{setAuthMode('reset');setLoginOpen(true)}}>تغيير كلمة المرور</button></section><section className="panel"><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:!isApprovedDeveloper?<><div className="page-title"><small>حالة طلب المطور</small><h1>حساب المطور</h1><p>طلب اعتمادك لم يصبح معتمداً بعد.</p></div><section className="panel"><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:<>
+    {route==='dashboard'&&<main className="inner">{!authReady?<div className="panel">جارٍ التحقق من جلسة الدخول...</div>:!session?<section className="panel access-panel"><h1>تسجيل الدخول مطلوب</h1><p>سجّل الدخول لعرض بيانات حسابك.</p><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button></section>:<><div className="page-title"><small>حسابي</small><h1>{developer?'لوحة المطور':'الحساب الشخصي'}</h1><p>{developer?'تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.':'إدارة بياناتك الشخصية في متجر تطبيقات سوريا.'}</p></div>{!developer?<><div className="page-title"><small>الحساب الشخصي</small><h1>حسابي</h1><p>إدارة بياناتك الشخصية في متجر تطبيقات سوريا.</p></div><section className="panel form"><b>بيانات الحساب</b><form className="form" onSubmit={saveProfile}><label>الاسم الظاهر<input required value={profileName} onChange={e=>setProfileName(e.target.value)}/></label><label>البريد الإلكتروني<input type="email" value={session.user.email||''} disabled readOnly/></label><button className="primary" disabled={profileSaving}>{profileSaving?'جارٍ الحفظ...':'حفظ التعديلات'}</button></form></section><section className="panel"><b>هل أنت مطور تطبيقات؟</b><p>حسابك حالياً مستخدم عادي. لا يتم إنشاء حساب مطور إلا عندما تطلب ذلك بنفسك.</p><a className="primary" href="#/developer">طلب اعتماد مطور</a></section><section className="panel"><b>أمان الحساب</b><button className="secondary" onClick={()=>{setAuthMode('reset');setLoginOpen(true)}}>تغيير كلمة المرور</button></section><section className="panel"><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:!isApprovedDeveloper?<><div className="page-title"><small>حالة طلب المطور</small><h1>حساب المطور</h1><p>طلب اعتمادك لم يصبح معتمداً بعد.</p></div><section className="panel"><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:<>
       <div className="stats-grid"><div><b>{myApps.length}</b><small>إجمالي التطبيقات</small></div><div><b>{myApps.filter(a=>a.status==='published').length}</b><small>منشورة</small></div><div><b>{myApps.filter(a=>a.status==='pending').length}</b><small>قيد المراجعة</small></div></div>
       <div className="dashboard-actions"><a className="primary" href="#/submit">إضافة تطبيق جديد</a></div>
       {myApps.map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div><a className="secondary" href={'#/app/'+app.slug}>عرض التطبيق</a></div>
@@ -736,7 +779,7 @@ export default function App() {
       {message&&<p className="message">{message}</p>}
     </>}</main>}
 
-    {route==='admin'&&<main className="inner admin-workspace" data-admin-tab={adminTab}><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>{!isAdmin?<div className="panel">هذه الصفحة مخصصة للإدارة فقط.</div>:<>
+    {route==='admin'&&<main className="inner admin-workspace" data-admin-tab={adminTab}>{!authReady?<div className="panel">جارٍ التحقق من جلسة الدخول...</div>:!session?<section className="panel access-panel"><div className="page-title"><small>منطقة محمية</small><h1>تسجيل الدخول مطلوب</h1><p>يجب تسجيل الدخول بحساب الإدارة للوصول إلى لوحة التحكم.</p></div><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button><a className="back" href="#/">العودة إلى المتجر</a></section>:!isAdmin?<section className="panel access-panel"><h1>لا تملك صلاحية الوصول</h1><p>هذا القسم متاح لحسابات الإدارة فقط.</p><a className="back" href="#/">العودة إلى المتجر</a></section>:<><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a><button className="secondary" onClick={()=>{refreshCatalog();refreshAdmin()}}>تحديث البيانات ↻</button></div>
       {adminLoadError&&<p className="message admin-load-warning">تعذر تحميل بعض أقسام الإدارة: {adminLoadError}</p>}
       <nav className="admin-tabs" aria-label="أقسام لوحة الإدارة">{[['overview','الرئيسية'],['applications','التطبيقات'],['users','المستخدمون'],['developers','المطورون'],['categories','التصنيفات'],['requests','الطلبات والمراجعات'],['reports','البلاغات'],['promotions','الترويج'],['tags','الوسوم']].map(([key,label])=><button type="button" key={key} className={adminTab===key?'active':''} onClick={()=>setAdminTab(key)}>{label}</button>)}</nav>
@@ -765,12 +808,11 @@ export default function App() {
     </>}</main>}
 
     {route==='reset-password'&&<main className="inner narrow">
-      <div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحسابك، ثم احفظ التغيير.</p></div>
-      <form className="panel form" onSubmit={updatePassword}>
+      {!recoveryMode?<section className="panel access-panel"><div className="page-title"><small>أمان الحساب</small><h1>استعادة كلمة المرور</h1><p>لا توجد جلسة استعادة صالحة في هذه الصفحة. اطلب رابطاً جديداً للمتابعة.</p></div><button className="primary" onClick={()=>{setAuthMode('reset');setLoginOpen(true)}}>طلب رابط استعادة جديد</button><a className="back" href="#/">العودة إلى المتجر</a>{message&&<p className="message">{message}</p>}</section>:<><div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحسابك، ثم احفظ التغيير.</p></div><form className="panel form" onSubmit={updatePassword}>
         <label>كلمة المرور الجديدة<input type="password" minLength="8" required autoComplete="new-password" placeholder="8 أحرف على الأقل" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/></label>
         <button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ حفظ كلمة المرور...":"حفظ كلمة المرور"}</button>
         {message&&<p className="message">{message}</p>}
-      </form>
+      </form></>}
     </main>}
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 

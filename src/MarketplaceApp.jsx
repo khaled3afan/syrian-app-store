@@ -51,6 +51,7 @@ export default function App() {
   const [adminAppQuery,setAdminAppQuery] = useState('')
   const [adminAppStatus,setAdminAppStatus] = useState('all')
   const [adminTab,setAdminTab] = useState('overview')
+  const [adminLoadError,setAdminLoadError] = useState('')
   const [adminUserQuery,setAdminUserQuery] = useState('')
   const [tagForm,setTagForm] = useState({name:'',slug:''})
   const [adminEdit,setAdminEdit] = useState(null)
@@ -138,6 +139,8 @@ export default function App() {
       supabase.from('profiles').select('id,full_name,role,created_at').order('created_at',{ascending:false}),
       supabase.from('tags').select('id,name,slug,is_active,created_at').order('name')
     ])
+    const failures=[['التطبيقات المعلقة',a],['طلبات المطورين',d],['مصادر التنزيل',s],['طلبات التعديل',c],['طلبات النقل',t],['البلاغات',r],['الإصدارات',v],['قائمة التطبيقات',allApps],['التصنيفات',allCategories],['المطورون',allDevelopers],['المستخدمون',users],['الوسوم',allTags]].filter(([,result])=>result.error)
+    setAdminLoadError(failures.map(([label,result])=>label+': '+result.error.message).join(' | '))
     setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[],reports:r.data||[],versions:v.data||[],allApps:allApps.data||[],categories:allCategories.data||[],allDevelopers:allDevelopers.data||[],users:users.data||[],tags:allTags.data||[]})
   }
 
@@ -381,7 +384,7 @@ export default function App() {
   async function moderateDeveloper(id,status) {
     const {error}=await supabase.from('developers').update({status}).eq('id',id)
     setMessage(error?error.message:(status==='approved'?'تم اعتماد المطور.':'تم رفض طلب المطور.'))
-    if(!error)refreshAdmin()
+    if(!error){await refreshAdmin();await refreshCatalog()}
   }
   async function toggleFeatured(app) {
     const {error}=await supabase.from('apps').update({is_featured:!app.is_featured}).eq('id',app.id)
@@ -498,7 +501,7 @@ export default function App() {
       const platformDraft={android:{enabled:false,store_url:''},ios:{enabled:false,store_url:''},web:{enabled:false,website_url:''}}
       links.forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
       setMediaImportUrl(links.find(link=>link.store_url)?.store_url||'')
-      setAdminEdit({id:fullApp.id,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:cats.map(x=>x.category_id),tag_ids:appTags.map(x=>x.tag_id),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\\n'),platforms:platformDraft})
+      setAdminEdit({id:fullApp.id,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:cats.map(x=>x.category_id),tag_ids:appTags.map(x=>x.tag_id),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\n'),platforms:platformDraft})
       setAdminTab('applications')
       if (location.hash !== '#/admin') location.hash='/admin'
       else setRoute('admin')
@@ -512,7 +515,7 @@ export default function App() {
       const {data,error}=await supabase.functions.invoke('import-store-media',{body:{url:mediaImportUrl.trim()}})
       if(error) throw error
       if(!data?.success) throw new Error(data?.error||'لم يتم العثور على صور في صفحة المتجر.')
-      setAdminEdit(old=>({...old,icon_url:data.icon_url||old.icon_url||'',screenshots_text:data.screenshots?.length?data.screenshots.join('\\n'):old.screenshots_text||''}))
+      setAdminEdit(old=>({...old,icon_url:data.icon_url||old.icon_url||'',screenshots_text:data.screenshots?.length?data.screenshots.join('\n'):old.screenshots_text||''}))
       setMessage('تم جلب '+(data.screenshots?.length||0)+' لقطة شاشة. راجع المعاينة ثم احفظ.')
     } catch(error) { setMessage('تعذر جلب الصور: '+(error.message||'خطأ غير معروف')) }
     finally { setMediaImporting(false) }
@@ -541,19 +544,19 @@ export default function App() {
     const screenshotRows=(screenshots_text||'') .split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((image_url,i)=>({app_id:id,image_url,alt_text:values.name,sort_order:i}))
     if(screenshotRows.length){const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotRows);if(shotError){setMessage('تعذر حفظ الصور: '+shotError.message);return}}
     setMessage('تم تحديث بيانات التطبيق وتصنيفاته وصوره وروابط منصاته.')
-    setAdminEdit(null);await refreshCatalog()
+    setAdminEdit(null);await refreshCatalog();await refreshAdmin()
   }
   async function archiveApp(id) {
     if(!confirm('هل تريد أرشفة هذا التطبيق؟ لن يظهر للزوار ولن تُحذف بياناته.'))return
     const {error}=await supabase.from('apps').update({status:'archived'}).eq('id',id)
     setMessage(error?error.message:'تمت أرشفة التطبيق.')
-    if(!error)refreshCatalog()
+    if(!error){await refreshCatalog();await refreshAdmin()}
   }
   async function createCategory(e) {
     e.preventDefault()
     const {error}=await supabase.from('categories').insert({name_ar:categoryForm.name_ar,slug:categoryForm.slug||slug(categoryForm.name_ar),icon:categoryForm.icon,sort_order:categories.length+1,is_active:true})
     setMessage(error?'تعذر إضافة التصنيف: '+error.message:'تمت إضافة التصنيف.')
-    if(!error){setCategoryForm({name_ar:'',slug:'',icon:'▦'});refreshCatalog()}
+    if(!error){setCategoryForm({name_ar:'',slug:'',icon:'▦'});await refreshCatalog();await refreshAdmin()}
   }
   async function updateReport(id,status) {
     const {error}=await supabase.from('app_reports').update({status,resolved_at:status==='resolved'?new Date().toISOString():null}).eq('id',id)
@@ -712,6 +715,7 @@ export default function App() {
 
     {route==='admin'&&<main className="inner admin-workspace" data-admin-tab={adminTab}><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>{!isAdmin?<div className="panel">هذه الصفحة مخصصة للإدارة فقط.</div>:<>
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a><button className="secondary" onClick={()=>{refreshCatalog();refreshAdmin()}}>تحديث البيانات ↻</button></div>
+      {adminLoadError&&<p className="message admin-load-warning">تعذر تحميل بعض أقسام الإدارة: {adminLoadError}</p>}
       <nav className="admin-tabs" aria-label="أقسام لوحة الإدارة">{[['overview','الرئيسية'],['applications','التطبيقات'],['users','المستخدمون'],['developers','المطورون'],['categories','التصنيفات'],['requests','الطلبات والمراجعات'],['reports','البلاغات'],['promotions','الترويج'],['tags','الوسوم']].map(([key,label])=><button type="button" key={key} className={adminTab===key?'active':''} onClick={()=>setAdminTab(key)}>{label}</button>)}</nav>
       <div className="admin-overview-grid admin-tab-panel" data-admin-section="overview">
         <button type="button" onClick={()=>setAdminTab("applications")}><b>{adminData.allApps.length}</b><small>كل التطبيقات</small></button>

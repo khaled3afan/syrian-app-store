@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
 const defaults = [
@@ -95,18 +95,24 @@ export default function App() {
   const [favorites,setFavorites] = useState([])
   const [profileName,setProfileName] = useState('')
   const [profileSaving,setProfileSaving] = useState(false)
+  const authEventVersion = useRef(0)
 
   const isAdmin = profile?.role === 'admin'
   const isApprovedDeveloper = developer?.status === 'approved'
   const categoriesView = categories.length ? categories : defaults.map(x=>({name_ar:x[0],slug:x[1],icon:x[2]}))
 
   async function loadProfile(user) {
-    if (!user || !supabase) { setProfile(null); setDeveloper(null); setMyApps([]); setFavorites([]); return }
+    if (!user || !supabase) {
+      setProfile(null); setProfileName(''); setDeveloper(null); setMyApps([]); setFavorites([])
+      return
+    }
     const [p,d,f] = await Promise.all([
       supabase.from('profiles').select('id,full_name,role').eq('id',user.id).maybeSingle(),
       supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle(),
       supabase.from('favorites').select('app_id').eq('user_id',user.id)
     ])
+    if (p.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل صلاحيات الحساب: '+p.error.message)
+    if (d.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل بيانات المطور: '+d.error.message)
     setProfile(p.data || null)
     setProfileName(p.data?.full_name || user.user_metadata?.full_name || '')
     setDeveloper(d.data || null)
@@ -169,14 +175,18 @@ export default function App() {
       setRecoveryMode(true)
       sessionStorage.setItem(recoveryMarker, '1')
       setRoute('reset-password')
-    } else if (sessionStorage.getItem(recoveryMarker) === '1') {
+    } else if (sessionStorage.getItem(recoveryMarker) === '1' && location.hash === '#/reset-password') {
       setRecoveryMode(true)
-      if (location.hash === '#/reset-password') setRoute('reset-password')
+      setRoute('reset-password')
     }
+
+    // Supabase emits INITIAL_SESSION when the listener is attached. Use one
+    // auth event stream instead of racing getSession() against the listener.
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,next) => {
       if (!active) return
-      setSession(next)
-      setAuthReady(true)
+      const version = ++authEventVersion.current
+      setSession(next || null)
+
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true)
         sessionStorage.setItem(recoveryMarker, '1')
@@ -184,31 +194,66 @@ export default function App() {
         setLoginOpen(false)
         setRoute('reset-password')
         history.replaceState(null, '', location.pathname + '?auth=reset#/reset-password')
-      } else if (event === 'SIGNED_OUT') {
+      }
+
+      if (event === 'SIGNED_OUT' || !next?.user) {
         setRecoveryMode(false)
         sessionStorage.removeItem(recoveryMarker)
+        setProfile(null)
+        setProfileName('')
+        setDeveloper(null)
+        setMyApps([])
+        setFavorites([])
+        setAuthReady(true)
+        return
       }
-      queueMicrotask(() => { if (active) loadProfile(next?.user) })
-    })
-    supabase.auth.getSession().then(({data,error}) => {
-      if (!active) return
-      const currentSession = data?.session || null
-      setSession(currentSession)
-      setAuthReady(true)
-      if (error) setMessage('تعذر استعادة جلسة الدخول: ' + error.message)
-      if (!currentSession && !recoveryCallback) {
-        setRecoveryMode(false)
-        sessionStorage.removeItem(recoveryMarker)
+
+      // Refreshing an access token must not clear the loaded profile or make
+      // protected routes briefly appear unauthorized.
+      if (event === 'TOKEN_REFRESHED') {
+        setAuthReady(true)
+        return
       }
-      loadProfile(currentSession?.user)
-    }).catch(error => {
-      if (!active) return
-      setSession(null)
-      setAuthReady(true)
-      setMessage('تعذر التحقق من جلسة الدخول: ' + (error?.message || 'خطأ غير معروف'))
+
+      setAuthReady(false)
+      queueMicrotask(async () => {
+        if (!active || version !== authEventVersion.current) return
+        try {
+          await loadProfile(next.user)
+        } catch (error) {
+          if (active && version === authEventVersion.current) {
+            setProfile(null)
+            setDeveloper(null)
+            setMessage('تعذر تحميل بيانات الحساب: ' + (error?.message || 'خطأ غير معروف'))
+          }
+        } finally {
+          if (active && version === authEventVersion.current) setAuthReady(true)
+        }
+      })
     })
+
     return () => { active = false; subscription.unsubscribe() }
   }, [])
+
+  useEffect(() => {
+    if (!authReady) return
+    const redirectHome = (notice) => {
+      setMessage(notice)
+      setRoute('home')
+      history.replaceState(null, '', location.pathname + location.search + '#/')
+    }
+    if (route === 'admin' && (!session || !isAdmin)) {
+      redirectHome(session ? 'هذا القسم مخصص لحسابات الإدارة فقط.' : 'سجّل الدخول أولاً للوصول إلى لوحة الإدارة.')
+      return
+    }
+    if (route === 'dashboard' && !session) {
+      redirectHome('سجّل الدخول أولاً للوصول إلى حسابك.')
+      return
+    }
+    if (route === 'reset-password' && !recoveryMode) {
+      redirectHome('لا توجد عملية استعادة كلمة مرور نشطة. يمكنك طلب رابط جديد من تسجيل الدخول.')
+    }
+  }, [authReady, route, session, isAdmin, recoveryMode])
 
   useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
   useEffect(() => {

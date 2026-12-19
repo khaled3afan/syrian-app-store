@@ -16,9 +16,29 @@ function cleanUrl(value: string) {
   }
   return u;
 }
+function normalizeImageUrl(value: string) {
+  const decoded = value
+    .replace(/\\u003d/g, "=")
+    .replace(/\\u0026/g, "&")
+    .replace(/&amp;/g, "&")
+    .replace(/\\\//g, "/")
+    .trim();
+  try {
+    const url = new URL(decoded);
+    if (url.protocol !== "https:") return "";
+    // Google Play image IDs need a size/format suffix; a bare ID can return HTTP 400.
+    if (url.hostname === "play-lh.googleusercontent.com" && !url.pathname.includes("=")) {
+      url.pathname += "=s0";
+    }
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
 function uniqueImages(values: string[], exclude = "") {
-  return [...new Set(values.map(x => x.replace(/\\u003d/g, "=").replace(/\\u0026/g, "&").replace(/&amp;/g, "&"))
-    .filter(x => /^https:\/\//i.test(x) && x !== exclude && /googleusercontent\.com|\.(?:png|jpe?g|webp)(?:[?#=]|$)/i.test(x)))].slice(0, 10);
+  const normalizedExclude = normalizeImageUrl(exclude);
+  return [...new Set(values.map(normalizeImageUrl)
+    .filter(x => x && x !== normalizedExclude && /googleusercontent\\.com|\\.(?:png|jpe?g|webp)(?:[?#=]|$)/i.test(x)))].slice(0, 10);
 }
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -50,7 +70,7 @@ Deno.serve(async (req: Request) => {
       if (!page.ok) throw new Error("تعذر فتح صفحة التطبيق في Google Play.");
       const html = await page.text();
       const meta = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
-      icon_url = meta?.[1]?.replace(/&amp;/g, "&") || "";
+      icon_url = normalizeImageUrl(meta?.[1] || "");
       const raw = [...html.matchAll(/https?:\\?\/\\?\/play-lh\.googleusercontent\.com\\?\/[^"'\s<>\\]+/g)]
         .map(m => m[0].replace(/\\\//g, "/").replace(/\\u003d/g, "=").replace(/\\u0026/g, "&"));
       screenshots = uniqueImages(raw, icon_url).slice(0, 8);

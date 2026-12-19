@@ -80,6 +80,7 @@ export default function App() {
   const [versionDraft,setVersionDraft] = useState({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})
   const [changeDrafts,setChangeDrafts] = useState({})
   const [recoveryPassword,setRecoveryPassword] = useState('')
+  const [recoveryBusy,setRecoveryBusy] = useState(false)
   const [favorites,setFavorites] = useState([])
   const [profileName,setProfileName] = useState('')
   const [profileSaving,setProfileSaving] = useState(false)
@@ -263,20 +264,14 @@ export default function App() {
     if(!error && data.session) setLoginOpen(false)
   }
   async function sendRecovery(e) {
-    e.preventDefault(); setMessage('')
-    const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin+location.pathname})
-    setMessage(error?error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور.')
+    e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} setRecoveryBusy(true)
+    try { const redirectTo=location.origin+location.pathname+'#/reset-password'; const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}); setMessage(error?'تعذر إرسال رابط الاستعادة: '+error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور. افتح الرابط من نفس المتصفح لإكمال العملية.') }
+    catch(error){setMessage('حدث خطأ أثناء إرسال الرابط: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
   async function updatePassword(e) {
-    e.preventDefault()
-    const {error}=await supabase.auth.updateUser({password:recoveryPassword})
-    setMessage(error?error.message:'تم تحديث كلمة المرور بنجاح.')
-    if(!error){
-      setAuthMode('login')
-      setRecoveryPassword('')
-      setRoute('home')
-      history.replaceState(null, '', location.pathname + location.search + '#/')
-    }
+    e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} if(recoveryPassword.length<8){setMessage('يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.');return} setRecoveryBusy(true)
+    try { const {data,error}=await supabase.auth.updateUser({password:recoveryPassword}); if(error){setMessage('تعذر تحديث كلمة المرور: '+error.message);return} if(!data?.user){setMessage('لم يتم تأكيد تحديث كلمة المرور. أعد فتح رابط الاستعادة الذي وصلك بالبريد.');return} setMessage('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.'); setRecoveryPassword(''); setAuthMode('login'); await supabase.auth.signOut(); setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');history.replaceState(null,'',location.pathname+location.search+'#/') }
+    catch(error){setMessage('حدث خطأ أثناء تحديث كلمة المرور: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
 
   async function applyDeveloper(e) {
@@ -752,7 +747,7 @@ export default function App() {
     </>}</main>}
 
     {route==='reset-password'&&<main className="inner narrow">
-      <div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحساب المدير، ثم احفظ التغيير.</p></div>
+      <div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحسابك، ثم احفظ التغيير.</p></div>
       <form className="panel form" onSubmit={updatePassword}>
         <label>كلمة المرور الجديدة<input type="password" minLength="8" required autoComplete="new-password" placeholder="8 أحرف على الأقل" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/></label>
         <button className="primary">حفظ كلمة المرور</button>
@@ -769,8 +764,8 @@ export default function App() {
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>
-      {authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary">حفظ كلمة المرور</button></form></>:
-      authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary">إرسال رابط الاستعادة</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:
+      {authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الحفظ...":"حفظ كلمة المرور"}</button></form></>:
+      authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الإرسال...":"إرسال رابط الاستعادة"}</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:
       authMode==='signup'?<><b>إنشاء حساب جديد</b><p>استخدم بريدك الإلكتروني وكلمة مرور آمنة.</p><form onSubmit={signUp}><input required placeholder="الاسم الكامل" value={fullName} onChange={e=>setFullName(e.target.value)}/><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" minLength="8" required placeholder="كلمة المرور (8 أحرف على الأقل)" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">إنشاء الحساب</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>لدي حساب بالفعل</button></>:
       <><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وكلمة المرور.</p><form onSubmit={signIn}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">تسجيل الدخول</button></form><div className="auth-links"><button className="text-button" onClick={()=>setAuthMode('reset')}>نسيت كلمة المرور؟</button><button className="text-button" onClick={()=>setAuthMode('signup')}>إنشاء حساب</button></div></>}
       {message&&<p className="message">{message}</p>}

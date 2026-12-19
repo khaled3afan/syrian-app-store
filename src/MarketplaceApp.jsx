@@ -81,6 +81,8 @@ export default function App() {
   const [changeDrafts,setChangeDrafts] = useState({})
   const [recoveryPassword,setRecoveryPassword] = useState('')
   const [favorites,setFavorites] = useState([])
+  const [profileName,setProfileName] = useState('')
+  const [profileSaving,setProfileSaving] = useState(false)
 
   const isAdmin = profile?.role === 'admin'
   const isApprovedDeveloper = developer?.status === 'approved'
@@ -94,6 +96,7 @@ export default function App() {
       supabase.from('favorites').select('app_id').eq('user_id',user.id)
     ])
     setProfile(p.data || null)
+    setProfileName(p.data?.full_name || user.user_metadata?.full_name || '')
     setDeveloper(d.data || null)
     setFavorites((f.data || []).map(x=>x.app_id))
   }
@@ -621,7 +624,8 @@ export default function App() {
     refreshCatalog()
   }
 
-  async function signOut(){await supabase.auth.signOut();location.hash='/'}
+  async function saveProfile(e){e.preventDefault();if(!session?.user||!supabase)return;const name=profileName.trim();if(!name){setMessage('يرجى إدخال الاسم.');return}setProfileSaving(true);setMessage('');const {error}=await supabase.from('profiles').update({full_name:name,updated_at:new Date().toISOString()}).eq('id',session.user.id);if(error)setMessage('تعذر حفظ بيانات الحساب: '+error.message);else{setProfile(old=>({...old,full_name:name}));setMessage('تم حفظ بيانات الحساب.')}setProfileSaving(false)}
+  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();if(error){setMessage('تعذر تسجيل الخروج: '+error.message);return}setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');location.hash='/'}
   const selectedCategory=route.startsWith('category/')?route.slice('category/'.length):category
   const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory||a.categories?.some(c=>c.slug===selectedCategory))
   const developerApps=route.startsWith('developer-profile/')&&publicDeveloper?apps.filter(a=>a.developer_id===publicDeveloper.id):[]
@@ -638,7 +642,7 @@ export default function App() {
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
       <nav><a className={route==='home'?'active':''} href="#/">الرئيسية</a><a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} href="#/developer">للمطورين</a></nav>
-      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}{developer&&<a href="#/dashboard">لوحتي</a>}<span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
+      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
     {route==='home'&&<main>

@@ -750,7 +750,7 @@ export default function App() {
       <div className="page-title"><small>أمان الحساب</small><h1>تعيين كلمة مرور جديدة</h1><p>أدخل كلمة مرور جديدة لحسابك، ثم احفظ التغيير.</p></div>
       <form className="panel form" onSubmit={updatePassword}>
         <label>كلمة المرور الجديدة<input type="password" minLength="8" required autoComplete="new-password" placeholder="8 أحرف على الأقل" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/></label>
-        <button className="primary">حفظ كلمة المرور</button>
+        <button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ حفظ كلمة المرور...":"حفظ كلمة المرور"}</button>
         {message&&<p className="message">{message}</p>}
       </form>
     </main>}

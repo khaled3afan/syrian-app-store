@@ -367,12 +367,14 @@ export default function App() {
   async function approveApp(id) {
     const now=new Date().toISOString()
     const {error}=await supabase.from('apps').update({status:'published',reviewed_at:now,rejection_reason:null}).eq('id',id)
-    if(!error){
-      await supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id)
-      await supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending')
-      setMessage('تم نشر التطبيق.')
-      await refreshCatalog(); await refreshAdmin()
-    }else setMessage(error.message)
+    if(error){setMessage('تعذر نشر التطبيق: '+error.message);return}
+    const [versions,sources]=await Promise.all([
+      supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending'),
+      supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending')
+    ])
+    const followupErrors=[versions.error&&('الإصدارات: '+versions.error.message),sources.error&&('مصادر التنزيل: '+sources.error.message)].filter(Boolean)
+    setMessage(followupErrors.length?'نُشر التطبيق، لكن بقيت بعض الملفات/المصادر بحاجة إلى معالجة: '+followupErrors.join(' | '):'تم نشر التطبيق وروابط التنزيل المعلقة.')
+    await refreshCatalog(); await refreshAdmin()
   }
   async function rejectApp(id) {
     const reason=prompt('سبب رفض التطبيق:')

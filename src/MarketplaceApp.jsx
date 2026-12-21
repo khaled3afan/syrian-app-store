@@ -1,50 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
-const defaults = [
-  ['خدمات حكومية','government','🏛️'],['مصارف ومحافظ','finance','💳'],['تسوق','shopping','🛍️'],
-  ['توصيل ونقل','delivery','🚚'],['تعليم','education','🎓'],['أخبار وإعلام','news','📰'],
-  ['اتصالات','communication','📱'],['خدمات','services','🧰'],['أدوات','tools','⚙️'],['ألعاب','games','🎮']
-]
-const platformNames = { android:'Android', ios:'Apple', web:'موقع ويب' }
-const blankForm = () => ({
-  name:'', tagline:'', description:'', category_id:'', category_ids:[], icon_url:'', website_url:'',
-  original_developer_name:'', version_name:'1.0', release_notes:'', apk_url:'', apk_file:null,
-  platforms:{
-    android:{enabled:true,store_url:''},
-    ios:{enabled:false,store_url:''},
-    web:{enabled:false,website_url:''}
-  }
-})
-const slug = s => s.toLowerCase().trim().replace(/[^a-z0-9\u0600-\u06ff]+/g,'-').replace(/^-|-$/g,'')
-const initials = s => (s || '؟').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('')
-const normalize = s => String(s || '').toLocaleLowerCase('ar').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[ً-ْ]/g,'').trim()
-const publicName = d => d?.organization_name || d?.full_name || 'مطور التطبيق'
-const readAppRoute = () => {
-  const raw = location.hash || ''
-  const authText = location.search + '&' + raw
-  const isRecoveryCallback = /(?:^|[&#?])type=recovery(?:&|$)/i.test(authText)
-  const isExpiredRecovery = /error_code=otp_expired/i.test(authText) || (/error=access_denied/i.test(authText) && /type=recovery/i.test(authText))
-  if (isRecoveryCallback || isExpiredRecovery || raw.includes('#/reset-password')) return 'reset-password'
-  const routePart = raw.split('#')[1]?.replace(/^\/?/, '') || ''
-  return routePart.split(/[?&]/)[0] || 'home'
-}
-
-function AppCard({app,compact=false,tile=false}) {
-  return <a className={'app-card'+(compact?' compact-card':'')+(tile?' app-tile':'')} href={'#/app/'+encodeURIComponent(app.slug)}>
-    <span className="app-icon">{app.icon_url?<img src={app.icon_url} alt=""/>:initials(app.name)}</span>
-    <span className="app-info"><b>{app.name}</b><small>{app.tagline || app.categories?.[0]?.name_ar || app.category?.name_ar || 'تطبيق سوري'}</small></span>
-    <span className="arrow">←</span>
-  </a>
-}
-
-function AppSection({id,title,subtitle,items,layout='grid',href='#/categories'}) {
-  if (!items?.length) return null
-  return <section id={id} className="section discovery-section">
-    <div className="section-head"><div><small>{subtitle}</small><h2>{title}</h2></div><a href={href}>عرض الكل ←</a></div>
-    <div className={layout==='shelf'?'app-shelf':layout==='tile'?'app-tile-grid':layout==='list'?'app-list':layout==='compact'?'app-compact-grid':'app-grid'}>{items.map(app=><AppCard key={app.id} app={app} compact={layout==='shelf'} tile={layout==='tile'}/>)}</div>
-  </section>
-}
+import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute } from './features/marketplaceHelpers.js'
+import { AppCard } from './components/AppCards.jsx'
+import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
+import { searchCatalog, buildHomeSections } from './features/catalog.js'
+import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
 
 export default function App() {
   const [apps,setApps] = useState([])
@@ -122,14 +83,7 @@ export default function App() {
   async function refreshCatalog() {
     if (!supabase) { setLoading(false); return }
     setLoading(true)
-    const [c,a,d,p,e,ac] = await Promise.all([
-      supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
-      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories!apps_category_id_fkey(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
-      supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
-      supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
-      supabase.from('app_download_events').select('app_id'),
-      supabase.from('app_categories').select('app_id,category_id')
-    ])
+    const [c,a,d,p,e,ac] = await fetchCatalogRows(supabase)
     const categoryRows=!c.error?(c.data||[]):categories
     setCatalogError([c.error&&('التصنيفات: '+c.error.message),a.error&&('التطبيقات: '+a.error.message),ac.error&&('ربط التصنيفات: '+ac.error.message)].filter(Boolean).join(' | '))
     if (!c.error) setCategories(c.data || [])
@@ -146,20 +100,7 @@ export default function App() {
 
   async function refreshAdmin() {
     if (!supabase || !isAdmin) return
-    const [a,d,s,c,t,r,v,allApps,allCategories,allDevelopers,users,allTags] = await Promise.all([
-      supabase.from('apps').select('id,name,slug,tagline,listing_source,original_developer_name,created_at,developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
-      supabase.from('developers').select('*').eq('status','pending').order('created_at'),
-      supabase.from('app_download_sources').select('*,app:apps(name)').eq('status','pending').order('created_at'),
-      supabase.from('app_change_requests').select('*,app:apps(name),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
-      supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
-      supabase.from('app_reports').select('*,app:apps(name)').in('status',['open','reviewing']).order('created_at'),
-      supabase.from('app_versions').select('*,app:apps(name)').eq('status','pending').order('created_at'),
-      supabase.from('apps').select('id,name,slug,status,listing_source,is_featured,created_at,developer:developers(full_name,organization_name)').order('created_at',{ascending:false}),
-      supabase.from('categories').select('id,name_ar,slug,icon,sort_order,is_active').order('sort_order'),
-      supabase.from('developers').select('*').order('created_at',{ascending:false}),
-      supabase.from('profiles').select('id,full_name,role,created_at').order('created_at',{ascending:false}),
-      supabase.from('tags').select('id,name,slug,is_active,created_at').order('name')
-    ])
+    const [a,d,s,c,t,r,v,allApps,allCategories,allDevelopers,users,allTags] = await fetchAdminRows(supabase)
     const failures=[['التطبيقات المعلقة',a],['طلبات المطورين',d],['مصادر التنزيل',s],['طلبات التعديل',c],['طلبات النقل',t],['البلاغات',r],['الإصدارات',v],['قائمة التطبيقات',allApps],['التصنيفات',allCategories],['المطورون',allDevelopers],['المستخدمون',users],['الوسوم',allTags]].filter(([,result])=>result.error)
     setAdminLoadError(failures.map(([label,result])=>label+': '+result.error.message).join(' | '))
     setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[],reports:r.data||[],versions:v.data||[],allApps:allApps.data||[],categories:allCategories.data||[],allDevelopers:allDevelopers.data||[],users:users.data||[],tags:allTags.data||[]})
@@ -305,16 +246,7 @@ export default function App() {
   },[route])
 
   const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
-  const searchResults = useMemo(() => {
-    const q=normalize(query)
-    if (q.length<2) return []
-    const results=[]
-    apps.filter(a=>[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name].some(v=>normalize(v).includes(q))).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
-    categoriesView.filter(c=>normalize(c.name_ar).includes(q)).slice(0,3).forEach(c=>results.push({type:'category',title:c.name_ar,subtitle:'تصنيف',href:'#/category/'+c.slug,icon:c.icon||'▦'}))
-    developers.filter(d=>normalize(publicName(d)).includes(q)).slice(0,3).forEach(d=>results.push({type:'developer',title:publicName(d),subtitle:'مطور تطبيقات',href:'#/developer-profile/'+d.id,icon:'♙'}))
-    if ('متجر تطبيقات سوريا'.includes(q) && apps.some(a=>a.listing_source==='admin')) results.push({type:'publisher',title:'متجر تطبيقات سوريا',subtitle:'الناشر · تطبيقات أضافتها الإدارة',href:'#/publisher',icon:'▦'})
-    return results.slice(0,9)
-  },[query,apps,categoriesView,developers])
+  const searchResults = useMemo(() => searchCatalog(query, apps, categoriesView, developers),[query,apps,categoriesView,developers])
 
   const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0).slice(0,6):[],[apps,eventCounts,downloadEvents])
   const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
@@ -327,19 +259,7 @@ export default function App() {
     const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
     return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
   },[promotions,apps])
-  const homeSections = useMemo(()=>{
-    const used=new Set(); const sections=[]
-    const add=(key,title,subtitle,items)=>{const unique=(items||[]).filter(app=>!used.has(app.id)).slice(0,6);unique.forEach(app=>used.add(app.id));if(unique.length)sections.push({key,title,subtitle,items:unique})}
-    add('trending','اختيارات المتجر','تطبيقات اختارتها إدارة المتجر',trendingApps)
-    const government=categoriesView.find(c=>c.slug==='government'||c.name_ar.includes('حكومي'))
-    const communication=categoriesView.find(c=>c.slug==='communication'||c.name_ar.includes('اتصالات'))
-    if(government)add('government','تطبيقات حكومية','الخدمات والمنصات الرسمية',apps.filter(a=>(a.category_ids||[]).includes(government.id)||a.category_id===government.id))
-    add('popular','الأكثر تحميلاً','بحسب عمليات التنزيل المسجلة فعلياً',popularApps)
-    if(communication)add('communication','تطبيقات الاتصالات والشبكة','الاتصالات والخدمات الرقمية',apps.filter(a=>(a.category_ids||[]).includes(communication.id)||a.category_id===communication.id))
-    categoriesView.filter(c=>c.id!==government?.id&&c.id!==communication?.id).forEach(c=>add(c.slug,c.name_ar,'تطبيقات ضمن هذا المجال',apps.filter(a=>(a.category_ids||[]).includes(c.id)||a.category_id===c.id)))
-    add('new','أُضيفت حديثاً','أحدث التطبيقات المنشورة',newApps)
-    return sections
-  },[apps,categoriesView,popularApps,newApps,promotedApps,trendingApps])
+  const homeSections = useMemo(() => buildHomeSections(apps, categoriesView, popularApps, newApps, trendingApps),[apps,categoriesView,popularApps,newApps,promotedApps,trendingApps])
 
   async function signIn(e) {
     e.preventDefault(); setMessage('')
@@ -739,44 +659,17 @@ export default function App() {
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
-    {route==='home'&&<main>
-      <section className="hero store-hero">
-        <div className="hero-copy"><span className="eyebrow">متجر تطبيقات سوريا</span><h1>اكتشف تطبيقك التالي.</h1><p>تطبيقات وخدمات سورية في مكان واحد، مع معلومات واضحة وروابط تنزيل موثوقة.</p>{searchBox}<div className="hero-points"><span>✓ تطبيقات تمت مراجعتها</span><span>↗ روابط ومصادر واضحة</span></div></div>
-       </section>
-      <div className="store-shortcuts"><a href="#/categories">استكشاف التصنيفات</a><a href="#trending">اختيارات المتجر</a><a href="#popular">الأكثر تحميلاً</a><a href="#new">أُضيفت حديثاً</a></div>
-      <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
-      {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل: {catalogError}</div>}
-        {homeSections.map((section,index)=>{const categoryIndex=categoriesView.findIndex(c=>c.slug===section.key);const layout=section.key==='trending'?'grid':section.key==='government'?'tile':section.key==='popular'||section.key==='new'?'shelf':section.key==='communication'?'list':(['compact','grid','shelf','list'][Math.max(0,categoryIndex)%4]);return <AppSection key={section.key} id={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={layout} href={categoryIndex>=0?'#/category/'+section.key:'#/categories'}/>})}
-        {!apps.length&&<div className="empty">لم تتم إضافة تطبيقات بعد.</div>}
-      </>}
-      <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
-    </main>}
+    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={apps} />}
 
-    {route==='categories'&&<main className="inner"><div className="page-title"><small>اكتشف التطبيقات</small><h1>جميع التصنيفات</h1><p>اختر مجالاً لعرض التطبيقات المنشورة ضمنه.</p></div><div className="categories category-page">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></main>}
+    {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
-    {route.startsWith('category/')&&<main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>التصنيف</small><h1>{categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التطبيقات'}</h1><p>{categoryApps.length} تطبيق منشور</p></div><div className="app-grid">{categoryApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!categoryApps.length&&<div className="empty">لا توجد تطبيقات منشورة في هذا التصنيف حالياً.</div>}</main>}
+    {route.startsWith('category/')&&<CategoryPage categoriesView={categoriesView} selectedCategory={selectedCategory} categoryApps={categoryApps} />}
 
-    {route==='publisher'&&<main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>الناشر</small><h1>متجر تطبيقات سوريا</h1><p>التطبيقات التي أضافتها إدارة المتجر مباشرة.</p></div><div className="app-grid">{publisherApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!publisherApps.length&&<div className="empty">لا توجد تطبيقات ضمن هذه الصفحة حالياً.</div>}</main>}
+    {route==='publisher'&&<PublisherPage publisherApps={publisherApps} />}
 
-    {route.startsWith('developer-profile/')&&<main className="inner"><a className="back" href="#/">← الرئيسية</a>{publicDeveloper?<><div className="page-title"><small>المطور</small><h1>{publicName(publicDeveloper)}</h1><p>{publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'}</p>{publicDeveloper.website_url&&<a className="secondary" href={publicDeveloper.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}</div><div className="app-grid">{developerApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!developerApps.length&&<div className="empty">لا توجد تطبيقات منشورة لهذا المطور حالياً.</div>}</>:<div className="empty">جارٍ تحميل صفحة المطور...</div>}</main>}
+    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} />}
 
-    {route.startsWith('app/')&&<main className="inner narrow">{detail?<><a className="back" href="#/">← العودة للتطبيقات</a><article className="detail">
-      <div className="detail-top"><div className="app-icon large">{detail.icon_url?<img src={detail.icon_url} alt=""/>:initials(detail.name)}</div><div className="detail-heading"><small><a href={'#/category/'+(detail.category?.slug||'')}>{detail.category?.name_ar||'تطبيق سوري'}</a></small><h1>{detail.name}</h1><p>{detail.tagline}</p>
-        {detail.listing_source==='admin'?<><a className="publisher-link" href="#/publisher">الناشر: متجر تطبيقات سوريا</a>{detail.original_developer_name&&<small className="original-developer">المطور: {detail.original_developer_name}</small>}</>:<a className="developer-link" href={detail.developer_id?'#/developer-profile/'+detail.developer_id:'#/developer'}>المطور: {publicName(detail.developer)}</a>}
-      </div></div>
-      <div className="detail-actions">{detail.app_platforms?.length>0&&<button className="primary detail-install" onClick={()=>{const p=detail.app_platforms.find(x=>x.platform==='android')||detail.app_platforms[0];const source=(detail.app_download_sources||[]).find(x=>x.platform===p.platform&&x.status==='published');openDownload(detail,p.platform,p.store_url||p.website_url?null:source)}}>تنزيل التطبيق ↓</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ تعديل التطبيق</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><button className="secondary" onClick={()=>reportApp(detail.id)}>إبلاغ عن التطبيق</button></div>
-      <div className="detail-facts">{(detail.app_platforms||[]).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
-      <div className="platform-downloads"><h3>المنصات والتنزيل</h3>{(detail.app_platforms||[]).map(p=><div className="platform-row" key={p.id}><b>{platformNames[p.platform]}</b><div className="platform-links">{p.store_url&&<button className="primary" onClick={()=>openDownload(detail,p.platform,null)}>{p.platform==='android'?'Google Play':p.platform==='ios'?'App Store':'فتح الموقع'} ↗</button>}{p.website_url&&<button className="secondary" onClick={()=>openDownload(detail,p.platform,null)}>زيارة الموقع ↗</button>}{(detail.app_download_sources||[]).filter(s=>s.platform===p.platform&&s.status==='published').map(s=><button key={s.id} className="secondary" onClick={()=>openDownload(detail,p.platform,s)}>{s.label||('تنزيل مباشر'+(s.version_name?' · '+s.version_name:''))} ↓</button>)}</div></div>)}
-        {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published').map(v=><a key={v.id} className="primary" href={v.external_url} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
-      </div>
-      {(detail.app_screenshots||[]).length>0&&<div className="screenshots"><h3>صور التطبيق</h3><div>{detail.app_screenshots.sort((a,b)=>a.sort_order-b.sort_order).map(s=><img key={s.id} src={s.image_url} alt={s.alt_text||detail.name}/>)}</div></div>}
-      <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
-      {detail.website_url&&<a className="secondary official-site" href={detail.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}
-      <div className="notice">يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.</div>
-    </article>
-    {relatedApps.length>0&&<AppSection title="تطبيقات مشابهة" subtitle="من التصنيف نفسه" items={relatedApps}/>}
-    {detailPromoted.length>0&&<AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={detailPromoted}/>}
-    </>:<div className="empty">جارٍ تحميل تفاصيل التطبيق...</div>}</main>}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} relatedApps={relatedApps} detailPromoted={detailPromoted} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>

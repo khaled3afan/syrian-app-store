@@ -1,0 +1,28 @@
+export function fetchCatalogRows(supabase) {
+  return Promise.all([
+      supabase.from('categories').select('id,name_ar,slug,icon,sort_order').eq('is_active',true).order('sort_order'),
+      supabase.from('apps').select('id,name,slug,tagline,description,icon_url,website_url,privacy_policy_url,category_id,developer_id,listing_source,original_developer_name,platform,is_featured,created_at,category:categories!apps_category_id_fkey(id,name_ar,slug,icon),developer:developers(id,full_name,organization_name),app_platforms(*)').eq('status','published').order('is_featured',{ascending:false}).order('created_at',{ascending:false}),
+      supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('status','approved'),
+      supabase.from('promoted_apps').select('id,app_id,placement,sort_order,is_active,starts_at,ends_at').eq('is_active',true).order('sort_order'),
+      supabase.from('app_download_events').select('app_id'),
+      supabase.from('app_categories').select('app_id,category_id')
+    ])
+}
+
+export function fetchAdminRows(supabase) {
+  return Promise.all([
+      supabase.from('apps').select('id,name,slug,tagline,listing_source,original_developer_name,created_at,developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('developers').select('*').eq('status','pending').order('created_at'),
+      supabase.from('app_download_sources').select('*,app:apps(name)').eq('status','pending').order('created_at'),
+      supabase.from('app_change_requests').select('*,app:apps(name),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
+      supabase.from('app_reports').select('*,app:apps(name)').in('status',['open','reviewing']).order('created_at'),
+      supabase.from('app_versions').select('*,app:apps(name)').eq('status','pending').order('created_at'),
+      supabase.from('apps').select('id,name,slug,status,listing_source,is_featured,created_at,developer:developers(full_name,organization_name)').order('created_at',{ascending:false}),
+      supabase.from('categories').select('id,name_ar,slug,icon,sort_order,is_active').order('sort_order'),
+      supabase.from('developers').select('*').order('created_at',{ascending:false}),
+      supabase.from('profiles').select('id,full_name,role,created_at').order('created_at',{ascending:false}),
+      supabase.from('tags').select('id,name,slug,is_active,created_at').order('name')
+    ])
+}
+

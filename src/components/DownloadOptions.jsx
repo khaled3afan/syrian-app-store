@@ -9,7 +9,6 @@ export function DownloadOptions({app,preference,device,openDownload,onPlatformCh
   const renderGroup=group=><div className="download-platform" key={group.platform}>
     <div className="download-platform-title">{group.platform==='web'?<Globe size={20}/>:<Smartphone size={20}/>}<b>{group.platform==='ios'?'iPhone وiPad':platformNames[group.platform]}</b>{deviceFilter&&group.platform===device&&<span className="download-match">مناسب لجهازك</span>}</div>
     <div className="platform-links">{group.options.map((option,i)=><button key={option.source?.id||option.url||i} className={i===0?'primary':'secondary'} onClick={()=>openDownload(app,group.platform,option.source||null,option.url)}>{option.kind==='apk'?<Download size={16}/>:<ExternalLink size={16}/>} {option.label}{option.version?' · إصدار '+option.version:''}</button>)}</div>
-    {group.options.filter(o=>o.source?.release_notes).map(o=><details className="release-notes" key={o.source.id}><summary>ملاحظات الإصدار{o.version?' '+o.version:''}</summary><p>{o.source.release_notes}</p></details>)}
   </div>
   return <section id="download-options" className="platform-downloads">
     <h2>خيارات التنزيل</h2>

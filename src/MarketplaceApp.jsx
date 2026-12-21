@@ -59,6 +59,8 @@ export default function App() {
   const [detailRetry,setDetailRetry] = useState(0)
   const [publicDeveloper,setPublicDeveloper] = useState(null)
   const [developerPageLoading,setDeveloperPageLoading] = useState(false)
+  const [developerPageError,setDeveloperPageError]=useState(false)
+  const [developerPageRetry,setDeveloperPageRetry]=useState(0)
   const [message,setMessage] = useState('')
   const [email,setEmail] = useState('')
   const [password,setPassword] = useState('')
@@ -232,7 +234,7 @@ export default function App() {
   useEffect(() => {
     const previous=previousRoute.current
     if(route.startsWith('app/')){
-      if(previous==='browse'||/^(browse|search|category)\//.test(previous))setReturnCatalog(previous)
+      if(['browse','publisher'].includes(previous)||/^(browse|search|category|developer-profile)\//.test(previous))setReturnCatalog(previous)
       else if(!previous.startsWith('app/'))setReturnCatalog('browse')
     }
     previousRoute.current=route
@@ -274,16 +276,21 @@ export default function App() {
   useEffect(() => {
     let active=true
     setPublicDeveloper(null)
+    setDeveloperPageError(false)
     setDeveloperPageLoading(route.startsWith('developer-profile/'))
     async function loadDeveloperPage() {
       if (!route.startsWith('developer-profile/') || !supabase) { if(active)setDeveloperPageLoading(false); return }
       const id=route.slice('developer-profile/'.length)
-      const {data}=await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',id).maybeSingle()
-      if(active){setPublicDeveloper(data || null);setDeveloperPageLoading(false)}
+      try {
+        const {data,error}=await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',id).maybeSingle()
+        if(error)throw error
+        if(active)setPublicDeveloper(data || null)
+      }catch{if(active)setDeveloperPageError(true)}
+      finally{if(active)setDeveloperPageLoading(false)}
     }
     loadDeveloperPage()
     return()=>{active=false}
-  },[route])
+  },[route,developerPageRetry])
 
   const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
   const visibleApps = useMemo(()=>apps.filter(a=>platformMatches(appPlatforms(a),platformPreference,devicePlatform)),[apps,platformPreference,devicePlatform])
@@ -767,9 +774,9 @@ export default function App() {
 
     {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...catalogStateProps} {...platformProps} />}
 
-    {route==='publisher'&&<PublisherPage publisherApps={publisherApps} {...platformProps} />}
+    {route==='publisher'&&<PublisherPage key={route} publisherApps={publisherApps} categories={categoriesView} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} />}
 
-    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} {...platformProps} />}
+    {route.startsWith('developer-profile/')&&<DeveloperProfilePage key={route} publicDeveloper={publicDeveloper} developerApps={developerApps} profileLoading={developerPageLoading} profileError={developerPageError} onRetryProfile={()=>setDeveloperPageRetry(n=>n+1)} categories={categoriesView} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} />}
 
     {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
 

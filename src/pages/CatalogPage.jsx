@@ -4,7 +4,7 @@ import {AppCard} from '../components/AppCards.jsx'
 import {filterCatalogApps,searchCatalog} from '../features/catalog.js'
 import { PlatformPreferenceSelect } from '../components/PlatformPreference.jsx'
 
-export function CatalogPage({title='جميع التطبيقات',initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true,platform='auto',device='all',onPlatformChange,initialState,onStateChange}) {
+export function CatalogPage({title='جميع التطبيقات',description='ابحث عن التطبيقات والخدمات حسب المجال والمنصة.',titleExtra=null,initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true,platform='auto',device='all',onPlatformChange,initialState,onStateChange}) {
   const [query,setQuery]=useState(initialState?.query??initialQuery)
   const [category,setCategory]=useState(initialState?.category??'all')
   const [sort,setSort]=useState(initialState?.sort??initialSort)
@@ -15,7 +15,7 @@ export function CatalogPage({title='جميع التطبيقات',initialQuery=''
   const reset=()=>{setQuery('');setCategory('all');onPlatformChange('auto');setSort(initialSort);setLimit(24)}
   return <main className="inner catalog-page">
     <a className="back" href="#/">العودة للرئيسية</a>
-    <div className="page-title"><h1>{title}</h1><p>ابحث عن التطبيقات والخدمات حسب المجال والمنصة.</p></div>
+    <div className="page-title"><h1>{title}</h1><p>{description}</p>{titleExtra}</div>
     <div className="catalog-controls">
       <label className="catalog-search"><Search size={20} aria-hidden="true"/><input type="search" value={query} placeholder="اسم التطبيق أو الخدمة..." aria-label="بحث في التطبيقات" onChange={e=>{setQuery(e.target.value);setLimit(24)}}/></label>
       <div className="catalog-filters">

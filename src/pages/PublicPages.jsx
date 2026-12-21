@@ -1,12 +1,13 @@
 import {PlatformPreferenceSelect} from '../components/PlatformPreference.jsx'
+import {ReleaseHistory} from '../components/ReleaseHistory.jsx'
+import {CatalogPage} from './CatalogPage.jsx'
 import {DownloadOptions} from '../components/DownloadOptions.jsx'
-import {appPlatforms} from '../features/catalog.js'
 import {platformMatches} from '../features/devicePlatform.js'
 import { ScreenshotGallery } from '../components/ScreenshotGallery.jsx'
 import { AppIcon } from '../components/AppIcon.jsx'
 import { ReportForm } from '../components/ReportForm.jsx'
 import { AppCard, AppSection } from '../components/AppCards.jsx'
-import { defaults, initials, platformNames, publicName, safeExternalUrl } from '../features/marketplaceHelpers.js'
+import { defaults, platformNames, publicName, safeExternalUrl } from '../features/marketplaceHelpers.js'
 
 export function HomePage({searchBox,categoriesView,loading,catalogError,homeSections,apps,onRetry,platform='auto',device='all',onPlatformChange}) {
   return <main>
@@ -32,14 +33,14 @@ export function CategoryPage({categoriesView,selectedCategory,categoryApps}) {
   return <main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>التصنيف</small><h1>{categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التطبيقات'}</h1><p>{categoryApps.length} تطبيق منشور</p></div><div className="app-grid">{categoryApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!categoryApps.length&&<div className="empty">لا توجد تطبيقات منشورة في هذا التصنيف حالياً.</div>}</main>
 }
 
-export function PublisherPage({publisherApps,platform,device,onPlatformChange}) {
-  const visible=publisherApps.filter(a=>platformMatches(appPlatforms(a),platform,device))
-  return <main className="inner"><a className="back" href="#/">← الرئيسية</a><div className="page-title"><small>الناشر</small><h1>متجر تطبيقات سوريا</h1><p>التطبيقات التي أضافتها إدارة المتجر مباشرة.</p></div><PlatformPreferenceSelect compact preference={platform} device={device} onChange={onPlatformChange}/><div className="app-grid">{visible.map(a=><AppCard key={a.id} app={a} preference={platform} device={device}/>)}</div>{!visible.length&&<div className="empty">لا توجد تطبيقات ضمن هذه الصفحة حالياً.</div>}</main>
+export function PublisherPage({publisherApps,...catalogProps}) {
+  return <CatalogPage title="متجر تطبيقات سوريا" description="التطبيقات التي أضافتها إدارة المتجر مباشرة. متجر تطبيقات سوريا دليل مستقل وليس المطور الأصلي لهذه التطبيقات." apps={publisherApps} showDirectory={false} {...catalogProps}/>
 }
 
-export function DeveloperProfilePage({publicDeveloper,developerApps,loading,platform,device,onPlatformChange}) {
-  const visible=developerApps.filter(a=>platformMatches(appPlatforms(a),platform,device))
-  return <main className="inner"><a className="back" href="#/">← الرئيسية</a>{publicDeveloper?<><div className="page-title"><small>المطور</small><h1>{publicName(publicDeveloper)}</h1><p>{publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'}</p>{safeExternalUrl(publicDeveloper.website_url)&&<a className="secondary" href={safeExternalUrl(publicDeveloper.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}</div><PlatformPreferenceSelect compact preference={platform} device={device} onChange={onPlatformChange}/><div className="app-grid">{visible.map(a=><AppCard key={a.id} app={a} preference={platform} device={device}/>)}</div>{!visible.length&&<div className="empty">لا توجد تطبيقات منشورة لهذا المطور حالياً.</div>}</>:<div className="empty">{loading?'جارٍ تحميل صفحة المطور...':'صفحة المطور غير متاحة حالياً.'}</div>}</main>
+export function DeveloperProfilePage({publicDeveloper,developerApps,profileLoading,profileError,onRetryProfile,...catalogProps}) {
+  if(!publicDeveloper)return <main className="inner narrow"><a className="back" href="#/browse">← التطبيقات</a><div className="empty" role="status">{profileLoading?'جارٍ تحميل صفحة المطور...':profileError?'تعذر تحميل صفحة المطور.':'صفحة المطور غير متاحة حالياً.'}{profileError&&<button className="secondary" onClick={onRetryProfile}>إعادة المحاولة</button>}</div></main>
+  const website=safeExternalUrl(publicDeveloper.website_url)
+  return <CatalogPage title={publicName(publicDeveloper)} description={publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'} titleExtra={website&&<a className="secondary publisher-website" href={website} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>} apps={developerApps} showDirectory={false} {...catalogProps}/>
 }
 
 export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,openDownload,favorites,toggleFavorite,reportApp,canReport,requestLogin,relatedApps,detailPromoted,message,loading,error,onRetry,platform='auto',device='all',onPlatformChange}) {
@@ -51,6 +52,7 @@ export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,
       <div className="detail-facts">{(detail.app_platforms||[]).filter(p=>platformMatches([p.platform],platform,device)).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
       <DownloadOptions app={detail} preference={platform} device={device} openDownload={openDownload} onPlatformChange={onPlatformChange}/>
       {(detail.app_download_sources||[]).filter(s=>s.status==='published'&&s.reviewed_sha256).map(s=><details key={s.id} className="notice"><summary>بيانات مراجعة الملف {s.version_name||''}</summary><p>{s.review_note}</p><small>بصمة الملف SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_sha256}</p><small>بصمة شهادة التوقيع SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_signature_sha256}</p><p>مراجعة يدوية؛ ليست ضماناً لخلو الملف من المخاطر.</p></details>)}
+      <ReleaseHistory key={detail.id} app={detail} preference={platform} device={device}/>
       <ScreenshotGallery key={detail.id} screenshots={detail.app_screenshots} name={detail.name}/>
       <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
       <div className="app-resource-links">{safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}{safeExternalUrl(detail.privacy_policy_url)&&<a className="secondary" href={safeExternalUrl(detail.privacy_policy_url)} target="_blank" rel="noreferrer">سياسة خصوصية التطبيق ↗</a>}</div>

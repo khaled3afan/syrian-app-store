@@ -1,3 +1,6 @@
+import {Globe,ExternalLink,MonitorSmartphone} from 'lucide-react'
+import {isWebOnly} from '../features/homeLayout.js'
+import {websiteAccess} from '../features/websiteAccess.js'
 import {ReleaseHistory} from '../components/ReleaseHistory.jsx'
 import {CatalogPage} from './CatalogPage.jsx'
 import {DownloadOptions} from '../components/DownloadOptions.jsx'
@@ -27,22 +30,26 @@ export function DeveloperProfilePage({publicDeveloper,developerApps,profileLoadi
 }
 
 export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,openDownload,favorites,toggleFavorite,reportApp,canReport,requestLogin,relatedApps,detailPromoted,message,loading,error,onRetry,platform='auto',device='all',onPlatformChange}) {
-  return <main className="inner narrow">{detail?<><a className="back" href={backHref}>← العودة للتطبيقات</a><article className="detail">
-      <div className="detail-top"><AppIcon key={detail.icon_url||detail.id} large name={detail.name} url={detail.icon_url}/><div className="detail-heading"><small>{detail.category?.slug?<a href={'#/category/'+detail.category.slug}>{detail.category.name_ar}</a>: 'تطبيق سوري'}</small><h1>{detail.name}</h1><p>{detail.tagline}</p>
+  const webOnly=!!detail&&isWebOnly(detail)
+  const access=websiteAccess(detail)
+  return <main className="inner narrow">{detail?<><a className="back" href={backHref}>← العودة للدليل</a><article className={'detail'+(webOnly?' website-detail':'')}>
+      {webOnly&&<div className="website-type"><Globe size={17}/> خدمة ويب</div>}
+      <div className="detail-top"><AppIcon key={detail.icon_url||detail.id} large name={detail.name} url={detail.icon_url}/><div className="detail-heading"><small>{detail.category?.slug?<a href={'#/category/'+detail.category.slug}>{detail.category.name_ar}</a>: webOnly?'خدمة ويب سورية':'تطبيق سوري'}</small><h1>{detail.name}</h1><p>{detail.tagline}</p>
         {detail.listing_source==='admin'?<><a className="publisher-link" href="#/publisher">الناشر: متجر تطبيقات سوريا</a>{detail.original_developer_name&&<small className="original-developer">المطور: {detail.original_developer_name}</small>}</>:<a className="developer-link" href={detail.developer_id?'#/developer-profile/'+detail.developer_id:'#/developer'}>المطور: {publicName(detail.developer)}</a>}
       </div></div>
-      <div className="detail-actions">{((detail.app_platforms||[]).length>0||(detail.app_versions||[]).some(v=>v.status==='published'&&safeExternalUrl(v.external_url)))&&<button className="primary detail-install" onClick={()=>document.getElementById('download-options')?.scrollIntoView({block:'start',behavior:'smooth'})}>خيارات التنزيل ↓</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ تعديل التطبيق</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><ReportForm key={detail.id} canReport={canReport} requestLogin={requestLogin} onReport={(reason,details)=>reportApp(detail.id,reason,details)}/></div>
-      <div className="detail-facts">{(detail.app_platforms||[]).filter(p=>platformMatches([p.platform],platform,device)).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
-      <DownloadOptions app={detail} preference={platform} device={device} openDownload={openDownload} onPlatformChange={onPlatformChange}/>
+      {webOnly&&<section className="website-access" aria-label="الوصول إلى الموقع"><div className="website-browser-bar"><Globe size={18} aria-hidden="true"/><span dir="ltr">{access?.host||'—'}</span></div><div className="website-access-body"><div className="website-access-copy"><h2>تصفح الموقع مباشرة</h2><p><MonitorSmartphone size={18} aria-hidden="true"/> يعمل من المتصفح دون تنزيل تطبيق.</p></div>{access?<button className="primary website-visit" onClick={()=>openDownload(detail,'web',access.source,access.url)}>تصفح الموقع <ExternalLink size={19}/></button>:<p className="notice" role="status">رابط الموقع غير متاح حالياً.</p>}</div>{access&&<small className="website-external-hint">يفتح في تبويب جديد.</small>}</section>}
+      <div className="detail-actions">{!webOnly&&((detail.app_platforms||[]).length>0||(detail.app_versions||[]).some(v=>v.status==='published'&&safeExternalUrl(v.external_url)))&&<button className="primary detail-install" onClick={()=>document.getElementById('download-options')?.scrollIntoView({block:'start',behavior:'smooth'})}>خيارات التنزيل ↓</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ {webOnly?'تعديل الموقع':'تعديل التطبيق'}</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><ReportForm key={detail.id} canReport={canReport} requestLogin={requestLogin} onReport={(reason,details)=>reportApp(detail.id,reason,details)}/></div>
+      <div className="detail-facts">{(webOnly?[]:detail.app_platforms||[]).filter(p=>platformMatches([p.platform],platform,device)).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
+      {!webOnly&&<><DownloadOptions app={detail} preference={platform} device={device} openDownload={openDownload} onPlatformChange={onPlatformChange}/>
       {(detail.app_download_sources||[]).filter(s=>s.status==='published'&&s.reviewed_sha256).map(s=><details key={s.id} className="notice"><summary>بيانات مراجعة الملف {s.version_name||''}</summary><p>{s.review_note}</p><small>بصمة الملف SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_sha256}</p><small>بصمة شهادة التوقيع SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_signature_sha256}</p><p>مراجعة يدوية؛ ليست ضماناً لخلو الملف من المخاطر.</p></details>)}
-      <ReleaseHistory key={detail.id} app={detail} preference={platform} device={device}/>
+      <ReleaseHistory key={detail.id} app={detail} preference={platform} device={device}/></>}
       <ScreenshotGallery key={detail.id} screenshots={detail.app_screenshots} name={detail.name}/>
-      <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
-      <div className="app-resource-links">{safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}{safeExternalUrl(detail.privacy_policy_url)&&<a className="secondary" href={safeExternalUrl(detail.privacy_policy_url)} target="_blank" rel="noreferrer">سياسة خصوصية التطبيق ↗</a>}</div>
+      <div className="description"><h3>{webOnly?'حول الموقع':'حول التطبيق'}</h3><p>{detail.description}</p></div>
+      <div className="app-resource-links">{!webOnly&&safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}{safeExternalUrl(detail.privacy_policy_url)&&<a className="secondary" href={safeExternalUrl(detail.privacy_policy_url)} target="_blank" rel="noreferrer">سياسة الخصوصية ↗</a>}</div>
       {message&&<p className="message" role="status">{message}</p>}
-      <div className="notice">يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.</div>
+      <div className="notice">{webOnly?'أنت تنتقل إلى موقع خارجي. تحقق من عنوان الموقع قبل إدخال بياناتك الشخصية.':'يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.'}</div>
     </article>
-    {relatedApps.length>0&&<AppSection title="تطبيقات مشابهة" subtitle="من التصنيف نفسه" items={relatedApps} preference={platform} device={device}/>}
+    {relatedApps.length>0&&<AppSection title={webOnly?'خدمات وتطبيقات مشابهة':'تطبيقات مشابهة'} subtitle="من التصنيف نفسه" items={relatedApps} preference={platform} device={device}/>}
     {detailPromoted.length>0&&<AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={detailPromoted} preference={platform} device={device}/>}
     </>:<div className="empty" role="status">{loading?'جارٍ تحميل تفاصيل التطبيق...':error?'تعذر تحميل التطبيق.':'التطبيق غير موجود أو غير متاح حالياً.'}{!loading&&<><a className="secondary" href="#/browse">استكشف التطبيقات</a>{error&&<button className="secondary" onClick={onRetry}>إعادة المحاولة</button>}</>}</div>}</main>
 }

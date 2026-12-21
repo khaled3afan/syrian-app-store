@@ -911,3 +911,21 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .home-editor-collection select[multiple]{min-height:110px}
 .home-editor-actions{display:flex;gap:8px;flex-wrap:wrap}
 .home-settings-editor button{min-height:44px}
+
+/* Website-only listings: distinguish browser access from app installation. */
+.admin-workspace[data-admin-tab="home"] [data-admin-section="home"]{display:block}
+.website-detail{border-color:#cde5e2}
+.website-type{display:inline-flex;align-items:center;gap:7px;color:#116a68;background:#e7f5f3;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;margin-bottom:17px}
+.website-access{margin-top:24px;border:1px solid #c5e0dd;border-radius:18px;overflow:hidden;background:#f1f9f8}
+.website-browser-bar{padding:12px 16px;display:flex;align-items:center;gap:10px;background:#deefed;color:#246963;border-bottom:1px solid #c5e0dd}
+.website-browser-bar span{background:#fff;border:1px solid #d1e6e3;border-radius:999px;padding:6px 12px;flex:1;min-width:0;text-align:left;font-size:13px;overflow-wrap:anywhere}
+.website-access-body{padding:20px 18px 13px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.website-access-copy{min-width:0}
+.website-access-copy h2{font-size:20px;margin:0 0 7px;color:#174d49}
+.website-access-copy p{display:flex;align-items:center;gap:7px;font-size:13px;color:#426763;margin:0}
+.website-visit.primary{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;background:#126c69;border-color:#126c69;border-radius:13px;font-size:15px;padding:12px 20px;color:#fff}
+.website-visit.primary:hover{background:#0d5754}
+.website-external-hint{display:block;color:#52716d;margin:0 18px 15px;font-size:12px}
+.website-card{border-inline-start:3px solid #8bc8c1}
+.card-platforms .web-card-label{display:inline-flex;align-items:center;gap:4px;color:#126c69;background:#e4f3f1}
+@media(max-width:580px){.website-access-body{padding:16px 13px 10px}.website-access-copy h2{font-size:18px}.website-visit.primary{width:100%}.website-browser-bar{padding:10px 12px}}

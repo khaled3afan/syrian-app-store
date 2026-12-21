@@ -9,7 +9,7 @@ import { AppCard, AppSection } from '../components/AppCards.jsx'
 import { defaults, platformNames, publicName, safeExternalUrl } from '../features/marketplaceHelpers.js'
 
 export function CategoriesPage({categoriesView}) {
-  return <main className="inner"><div className="page-title"><small>اكتشف التطبيقات</small><h1>جميع التصنيفات</h1><p>اختر مجالاً لعرض التطبيقات المنشورة ضمنه.</p></div><div className="categories category-page">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></main>
+  return <main className="inner"><div className="page-title"><small>اكتشف التطبيقات</small><h1>جميع التصنيفات</h1><p>اختر مجالاً لعرض التطبيقات المنشورة ضمنه.</p></div><div className="categories category-page"><a className="category" href="#/browse/web-only"><i>🌐</i><b>خدمات الويب فقط</b></a>{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></main>
 }
 
 export function CategoryPage({categoriesView,selectedCategory,categoryApps}) {

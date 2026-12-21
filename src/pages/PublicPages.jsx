@@ -1,3 +1,4 @@
+import { ScreenshotGallery } from '../components/ScreenshotGallery.jsx'
 import { AppIcon } from '../components/AppIcon.jsx'
 import { ReportForm } from '../components/ReportForm.jsx'
 import { AppCard, AppSection } from '../components/AppCards.jsx'
@@ -45,7 +46,7 @@ export function AppDetailPage({detail,isAdmin,openAdminEdit,openDownload,favorit
         {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published'&&safeExternalUrl(v.external_url)).map(v=><a key={v.id} className="primary" href={safeExternalUrl(v.external_url)} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
       </div>
       {(detail.app_download_sources||[]).filter(s=>s.status==='published'&&s.reviewed_sha256).map(s=><details key={s.id} className="notice"><summary>بيانات مراجعة الملف {s.version_name||''}</summary><p>{s.review_note}</p><small>بصمة الملف SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_sha256}</p><small>بصمة شهادة التوقيع SHA-256</small><p dir="ltr" style={{overflowWrap:'anywhere'}}>{s.reviewed_signature_sha256}</p><p>مراجعة يدوية؛ ليست ضماناً لخلو الملف من المخاطر.</p></details>)}
-      {(detail.app_screenshots||[]).length>0&&<div className="screenshots"><h3>صور التطبيق</h3><div>{[...detail.app_screenshots].sort((a,b)=>a.sort_order-b.sort_order).map(s=><img key={s.id} src={s.image_url} alt={s.alt_text||detail.name} loading="lazy" decoding="async"/>)}</div></div>}
+      <ScreenshotGallery key={detail.id} screenshots={detail.app_screenshots} name={detail.name}/>
       <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
       {safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}
       {message&&<p className="message" role="status">{message}</p>}

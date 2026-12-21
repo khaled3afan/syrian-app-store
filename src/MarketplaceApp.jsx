@@ -7,11 +7,13 @@ import { getDownloadClientToken, sha256ApkBlob } from './features/downloadSafety
 import { InformationPage } from './pages/InformationPage.jsx'
 import { AppCard } from './components/AppCards.jsx'
 import { HostedApkReview } from './components/HostedApkReview.jsx'
-import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
+import { HomePage } from './pages/HomePage.jsx'
+import { buildHomeLayout } from './features/homeLayout.js'
+import { CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { CatalogPage } from './pages/CatalogPage.jsx'
 import { Search, House, LayoutGrid, UserRound, Settings } from 'lucide-react'
 import { detectDevicePlatform, readPlatformPreference, savePlatformPreference, normalizePlatformPreference, platformMatches } from './features/devicePlatform.js'
-import { searchCatalog, buildHomeSections, browseQuery, browsePath, appPlatforms } from './features/catalog.js'
+import { searchCatalog, browseQuery, browsePath, appPlatforms } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
 
 export default function App() {
@@ -70,7 +72,8 @@ export default function App() {
   const [devForm,setDevForm] = useState({full_name:'',organization_name:'',phone:'',whatsapp:'',website_url:'',description:''})
   const [form,setForm] = useState(blankForm)
   const [promoAppId,setPromoAppId] = useState('')
-  const [promoPlacement,setPromoPlacement] = useState('promoted')
+  const [promoPlacement,setPromoPlacement] = useState('trending')
+  const [promoOrder,setPromoOrder] = useState(0)
   const [versionTarget,setVersionTarget] = useState(null)
   const [versionDraft,setVersionDraft] = useState({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})
   const [changeDrafts,setChangeDrafts] = useState({})
@@ -307,7 +310,7 @@ export default function App() {
     const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
     return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
   },[promotions,apps])
-  const homeSections = useMemo(() => {const visible=new Set(visibleApps.map(a=>a.id));return buildHomeSections(visibleApps,categoriesView,popularApps.filter(a=>visible.has(a.id)),newApps.filter(a=>visible.has(a.id)),trendingApps.filter(a=>visible.has(a.id)))},[visibleApps,categoriesView,popularApps,newApps,trendingApps])
+  const homeLayout = useMemo(()=>buildHomeLayout(visibleApps,categoriesView,{trending:trendingApps,promoted:promotedApps,popular:popularApps,newest:newApps}),[visibleApps,categoriesView,trendingApps,promotedApps,popularApps,newApps])
 
   async function signIn(e) {
     e.preventDefault(); setMessage('')
@@ -683,7 +686,8 @@ export default function App() {
 
   async function setPromotion() {
     if(!promoAppId){setMessage('اختر تطبيقاً أولاً.');return}
-    const {error}=await supabase.from('promoted_apps').upsert({app_id:promoAppId,placement:promoPlacement,sort_order:0,starts_at:new Date().toISOString(),is_active:true},{onConflict:'app_id,placement'})
+    if(!Number.isInteger(Number(promoOrder))||Number(promoOrder)<0||Number(promoOrder)>9999){setMessage('أدخل ترتيباً بين 0 و9999.');return}
+    const {error}=await supabase.from('promoted_apps').upsert({app_id:promoAppId,placement:promoPlacement,sort_order:Number(promoOrder),starts_at:new Date().toISOString(),ends_at:null,is_active:true},{onConflict:'app_id,placement'})
     setMessage(error?error.message:'تمت إضافة التطبيق إلى القسم المحدد.')
     if(!error)refreshCatalog()
   }
@@ -746,8 +750,8 @@ export default function App() {
 
   const isBrowse=route==='browse'||route.startsWith('browse/')||route.startsWith('search/')
   const browseMode=route.startsWith('browse/')?route.slice(7):'all'
-  const browseApps=browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
-  const browseTitle=({trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||'جميع التطبيقات'
+  const browseApps=browseMode==='recommended'?Array.from(new Map([...promotedApps,...trendingApps].map(a=>[a.id,a])).values()):browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
+  const browseTitle=({recommended:'تطبيقات تستحق التجربة',trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||'جميع التطبيقات'
   const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState}
   const appBackHref='#/'+returnCatalog
   const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
@@ -765,7 +769,7 @@ export default function App() {
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
-    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
+    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
     {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
@@ -838,7 +842,7 @@ export default function App() {
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>مصادر تنزيل وإصدارات جديدة ({adminData.sources.length})</b>{adminData.sources.map(s=><div className="review-row" key={s.id}><div><strong>{s.app?.name||'تطبيق'}</strong><small>{platformNames[s.platform]} · {s.version_name||'إصدار جديد'} · {s.source_type==='hosted_file'?'ملف مرفوع':'رابط خارجي'}</small></div><div className="review-actions">{s.source_type==='hosted_file'?<HostedApkReview onDownload={()=>downloadForReview(s)} onReview={review=>moderateSource(s.id,'published',review)}/>:<button className="approve" onClick={()=>moderateSource(s.id,'published')}>اعتماد</button>}<button className="reject" onClick={()=>moderateSource(s.id,'rejected')}>رفض</button></div></div>)}{!adminData.sources.length&&<p>لا توجد مصادر تنزيل معلقة.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>طلبات تعديل التطبيقات ({adminData.changes.length})</b>{adminData.changes.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>المطور: {publicName(item.developer)}</small><p>{item.payload?.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateChange(item,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateChange(item,'rejected')}>رفض</button></div></div>)}{!adminData.changes.length&&<p>لا توجد تعديلات معلقة.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>طلبات نقل التطبيقات إلى المطورين ({adminData.transfers.length})</b>{adminData.transfers.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>طالب النقل: {publicName(item.developer)}</small><p>{item.message}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateTransfer(item,'approved')}>موافقة ونقل</button><button className="reject" onClick={()=>moderateTransfer(item,'rejected')}>رفض</button></div></div>)}{!adminData.transfers.length&&<p>لا توجد طلبات نقل معلقة.</p>}</section>
-      <section id="admin-promotions" className="panel admin-panel admin-tab-panel" data-admin-section="promotions"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">التطبيقات الرائجة</option><option value="promoted">تطبيقات ننصحك بها</option></select></label></div><button className="primary" onClick={setPromotion}>إضافة إلى القسم</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{p.placement==='trending'?'رائج':'ترشيح الإدارة'}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
+      <section id="admin-promotions" className="panel admin-panel admin-tab-panel" data-admin-section="promotions"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">اختيارات المتجر / البطاقة المميزة</option><option value="promoted">تطبيقات تستحق التجربة</option></select></label><label>الترتيب (الأصغر أولاً)<input min="0" max="9999" type="number" step="1" value={promoOrder} onChange={e=>setPromoOrder(e.target.value)}/></label></div><button className="primary" onClick={setPromotion}>حفظ الاختيار</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{(p.placement==='trending'?'اختيار المتجر':'ترشيح الإدارة')+' · ترتيب '+p.sort_order}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
       <section id="admin-reports" className="panel admin-panel admin-tab-panel" data-admin-section="reports"><b>البلاغات ({adminData.reports.length})</b>{adminData.reports.map(r=><div className="review-row" key={r.id}><div><strong>{r.app?.name||'تطبيق'}</strong><small>{reportReasons[r.reason]||r.reason} · {r.details||'دون تفاصيل'}</small></div><div className="review-actions">{r.status==='open'&&<button className="secondary" onClick={()=>updateReport(r.id,'reviewing')}>قيد المعالجة</button>}<button className="approve" onClick={()=>updateReport(r.id,'resolved')}>تم الحل</button><button className="reject" onClick={()=>updateReport(r.id,'dismissed')}>إغلاق</button></div></div>)}{!adminData.reports.length&&<p>لا توجد بلاغات مفتوحة.</p>}</section>
       <section id="admin-categories" className="panel admin-panel admin-tab-panel" data-admin-section="categories"><b>إدارة التصنيفات</b><form className="form form-row" onSubmit={createCategory}><label>اسم التصنيف<input required value={categoryForm.name_ar} onChange={e=>setCategoryForm({...categoryForm,name_ar:e.target.value})}/></label><label>الأيقونة<input value={categoryForm.icon} onChange={e=>setCategoryForm({...categoryForm,icon:e.target.value})}/></label><button className="primary">إضافة تصنيف</button></form><div className="category-admin-list">{adminData.categories.map(c=><div className="category-admin-row" key={c.id}><span>{c.icon} {c.name_ar} {!c.is_active&&<small> (مخفي)</small>}</span><div><button type="button" className="secondary" onClick={()=>editCategory(c)}>تعديل</button><button type="button" className={c.is_active?'reject':'approve'} onClick={()=>toggleCategoryActive(c)}>{c.is_active?'إخفاء':'تفعيل'}</button></div></div>)}</div></section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="users"><b>حسابات المستخدمين ({adminData.users.length})</b><div className="admin-app-tools"><input aria-label="بحث في المستخدمين" placeholder="ابحث بالاسم أو معرّف الحساب..." value={adminUserQuery} onChange={e=>setAdminUserQuery(e.target.value)}/></div>{adminData.users.filter(u=>normalize(u.full_name||'').includes(normalize(adminUserQuery))||u.id.toLowerCase().includes(normalize(adminUserQuery))).map(u=><div className="review-row" key={u.id}><div><strong>{u.full_name||'مستخدم بلا اسم'}</strong><small>نوع الحساب: {u.role==='admin'?'مدير':'مستخدم'} · تاريخ التسجيل: {new Date(u.created_at).toLocaleDateString('ar')}</small><small dir="ltr">{u.id}</small></div><span>عرض فقط</span></div>)}{!adminData.users.length&&<p>لا توجد حسابات ظاهرة أو لا تسمح صلاحيات قاعدة البيانات بعرضها.</p>}<p className="notice">إدارة الحظر وتعطيل تسجيل الدخول غير متاحة حالياً من الواجهة؛ لن أضع زر تعطيل لا ينفّذ إجراءً آمناً في قاعدة البيانات.</p></section>

@@ -1,4 +1,3 @@
-import {PlatformPreferenceSelect} from '../components/PlatformPreference.jsx'
 import {ReleaseHistory} from '../components/ReleaseHistory.jsx'
 import {CatalogPage} from './CatalogPage.jsx'
 import {DownloadOptions} from '../components/DownloadOptions.jsx'
@@ -8,22 +7,6 @@ import { AppIcon } from '../components/AppIcon.jsx'
 import { ReportForm } from '../components/ReportForm.jsx'
 import { AppCard, AppSection } from '../components/AppCards.jsx'
 import { defaults, platformNames, publicName, safeExternalUrl } from '../features/marketplaceHelpers.js'
-
-export function HomePage({searchBox,categoriesView,loading,catalogError,homeSections,apps,onRetry,platform='auto',device='all',onPlatformChange}) {
-  return <main>
-      <section className="hero store-hero">
-        <div className="hero-copy"><h1>اكتشف تطبيقك التالي.</h1><p>تطبيقات وخدمات سورية في مكان واحد، مع معلومات واضحة ومصادر تنزيل متعددة.</p>{searchBox}</div>
-       </section>
-      <div className="home-platform-row"><PlatformPreferenceSelect compact preference={platform} device={device} onChange={onPlatformChange}/></div>
-      <div className="store-shortcuts"><a className="shortcut-all" href="#/browse">جميع التطبيقات ←</a><a href="#/categories">استكشاف التصنيفات</a><a href="#/browse/trending">اختيارات المتجر</a><a href="#/browse/popular">الأكثر نقرًا على التنزيل</a><a href="#/browse/new">أُضيفت حديثاً</a></div>
-      <section className="section" id="categories"><div className="section-head"><div><small>تصفح حسب المجال</small><h2>التصنيفات</h2></div><a href="#/categories">كل التصنيفات ←</a></div><div className="categories">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></section>
-      {loading?<div className="empty">جارٍ تحميل التطبيقات...</div>:<>{catalogError&&<div className="empty">تعذر تحميل بعض بيانات الدليل. <button className="secondary" onClick={onRetry}>إعادة المحاولة</button></div>}
-        {homeSections.map((section,index)=>{const categoryIndex=categoriesView.findIndex(c=>c.slug===section.key);const layout=section.key==='trending'?'grid':section.key==='government'?'tile':section.key==='popular'||section.key==='new'?'shelf':section.key==='communication'?'list':(['compact','grid','shelf','list'][Math.max(0,categoryIndex)%4]);return <AppSection key={section.key} id={section.key} title={section.title} subtitle={section.subtitle} items={section.items} layout={layout} preference={platform} device={device} href={['trending','popular','new'].includes(section.key)?'#/browse/'+section.key:categoryIndex>=0?'#/category/'+section.key:'#/browse'}/>})}
-        {!apps.length&&!catalogError&&<div className="empty">لا توجد تطبيقات للمنصة المحددة.{platform!=='all'&&<button className="secondary" onClick={()=>onPlatformChange('all')}>عرض جميع المنصات</button>}</div>}
-      </>}
-      <section className="developer-banner"><div><small>هل أنت مطور تطبيقات؟</small><h2>أضف تطبيقك إلى الدليل السوري</h2><p>قدّم تطبيقك للمراجعة واجعله متاحاً للباحثين عن الخدمات السورية.</p></div><a href="#/developer">انضم كمطور ←</a></section>
-    </main>
-}
 
 export function CategoriesPage({categoriesView}) {
   return <main className="inner"><div className="page-title"><small>اكتشف التطبيقات</small><h1>جميع التصنيفات</h1><p>اختر مجالاً لعرض التطبيقات المنشورة ضمنه.</p></div><div className="categories category-page">{categoriesView.map((c,i)=><a key={c.id||c.slug} className="category" href={'#/category/'+c.slug}><i>{c.icon||defaults[i]?.[2]||'◈'}</i><b>{c.name_ar}</b></a>)}</div></main>

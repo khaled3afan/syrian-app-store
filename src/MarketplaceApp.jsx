@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
-import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl } from './features/marketplaceHelpers.js'
+import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateApkReview, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
 import { AppCard } from './components/AppCards.jsx'
+import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { searchCatalog, buildHomeSections } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
@@ -37,6 +38,7 @@ export default function App() {
   const [route,setRoute] = useState(readAppRoute)
   const [detail,setDetail] = useState(null)
   const [publicDeveloper,setPublicDeveloper] = useState(null)
+  const [developerPageLoading,setDeveloperPageLoading] = useState(false)
   const [message,setMessage] = useState('')
   const [email,setEmail] = useState('')
   const [password,setPassword] = useState('')
@@ -85,12 +87,12 @@ export default function App() {
     setLoading(true)
     const [c,a,d,p,e,ac] = await fetchCatalogRows(supabase)
     const categoryRows=!c.error?(c.data||[]):categories
-    setCatalogError([c.error&&('التصنيفات: '+c.error.message),a.error&&('التطبيقات: '+a.error.message),ac.error&&('ربط التصنيفات: '+ac.error.message)].filter(Boolean).join(' | '))
+    setCatalogError([c.error&&('التصنيفات: '+c.error.message),a.error&&('التطبيقات: '+a.error.message),ac.error&&('ربط التصنيفات: '+ac.error.message),d.error&&('دليل المطورين: '+d.error.message)].filter(Boolean).join(' | '))
     if (!c.error) setCategories(c.data || [])
     if (!a.error) {
       const linksByApp={}
       ;(ac.data||[]).forEach(link=>{(linksByApp[link.app_id] ||= []).push(link.category_id)})
-      setApps((a.data || []).map(app=>{const ids=linksByApp[app.id]|| (app.category_id?[app.category_id]:[]);return {...app,category_ids:ids,categories:ids.map(id=>categoryRows.find(c=>c.id===id)).filter(Boolean)}}))
+      setApps((a.data || []).map(app=>{const ids=linksByApp[app.id]|| (app.category_id?[app.category_id]:[]);return {...app,developer:publicDeveloperFor(app,d.data||[]),category_ids:ids,categories:ids.map(id=>categoryRows.find(c=>c.id===id)).filter(Boolean)}}))
     }
     if (!d.error) setDevelopers(d.data || [])
     if (!p.error) setPromotions(p.data || [])
@@ -227,22 +229,35 @@ export default function App() {
   }, [developer,session,route])
 
   useEffect(() => {
+    let active = true
+    setDetail(null)
     async function loadDetail() {
-      if (!route.startsWith('app/') || !supabase) { setDetail(null); return }
-      const {data} = await supabase.from('apps').select('*,category:categories!apps_category_id_fkey(id,name_ar,slug),developer:developers(id,full_name,organization_name,website_url,description),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*),app_tags(tag:tags(name,slug))').eq('slug',decodeURIComponent(route.slice(4))).eq('status','published').maybeSingle()
-      setDetail(data || null)
+      if (!route.startsWith('app/') || !supabase) return
+      let appSlug
+      try { appSlug=decodeURIComponent(route.slice(4)) } catch { return }
+      const {data} = await supabase.from('apps').select('*,category:categories!apps_category_id_fkey(id,name_ar,slug),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*),app_tags(tag:tags(name,slug))').eq('slug',appSlug).eq('status','published').maybeSingle()
+      if (!active || !data) return
+      const {data:publisher}=data.developer_id
+        ? await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',data.developer_id).maybeSingle()
+        : {data:null}
+      if(active)setDetail({...data,developer:publisher || null})
     }
     loadDetail()
+    return () => {active=false}
   }, [route])
 
   useEffect(() => {
+    let active=true
+    setPublicDeveloper(null)
+    setDeveloperPageLoading(route.startsWith('developer-profile/'))
     async function loadDeveloperPage() {
-      if (!route.startsWith('developer-profile/') || !supabase) { setPublicDeveloper(null); return }
+      if (!route.startsWith('developer-profile/') || !supabase) { if(active)setDeveloperPageLoading(false); return }
       const id=route.slice('developer-profile/'.length)
-      const {data}=await supabase.from('developers').select('id,full_name,organization_name,website_url,description').eq('id',id).eq('status','approved').maybeSingle()
-      setPublicDeveloper(data || null)
+      const {data}=await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',id).maybeSingle()
+      if(active){setPublicDeveloper(data || null);setDeveloperPageLoading(false)}
     }
     loadDeveloperPage()
+    return()=>{active=false}
   },[route])
 
   const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
@@ -304,6 +319,7 @@ export default function App() {
   async function submitApp(e) {
     e.preventDefault(); setMessage('')
     const selected=Object.entries(form.platforms).filter(([,v])=>v.enabled).map(([key])=>key)
+    if(form.apk_file && (!selected.includes('android') || !/\.apk$/i.test(form.apk_file.name))){setMessage('ملفات APK مخصصة لمنصة Android فقط.');return}
     if(!selected.length){setMessage('اختر منصة واحدة على الأقل.');return}
     if(selected.includes('android')&&!form.platforms.android.store_url.trim()&&!form.apk_url.trim()&&!form.apk_file){setMessage('أضف رابط Google Play أو رابط/ملف APK لتطبيق Android.');return}
     if(selected.includes('ios')&&!form.platforms.ios.store_url.trim()){setMessage('أضف رابط App Store لتطبيق Apple.');return}
@@ -338,19 +354,21 @@ export default function App() {
       const path=session.user.id+'/'+created.id+'/'+form.apk_file.name.replace(/[^a-zA-Z0-9._-]/g,'_')
       const {error:uploadError}=await supabase.storage.from('app-files').upload(path,form.apk_file,{upsert:false,contentType:form.apk_file.type||'application/vnd.android.package-archive'})
       if(uploadError){setMessage('تم حفظ التطبيق وروابط المنصات، لكن فشل رفع ملف APK: '+uploadError.message);return}
-      sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
+      sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status:'pending',created_by:session.user.id,published_at:null})
     }
     if(sources.length){
       const {error:sourceError}=await supabase.from('app_download_sources').insert(sources)
       if(sourceError){setMessage('تم حفظ التطبيق، لكن تعذر تسجيل مصدر APK: '+sourceError.message);return}
     }
-    setMessage(isAdmin?'تمت إضافة التطبيق ونشره.':'تم إرسال التطبيق وروابط منصاته للمراجعة.')
+    setMessage(isAdmin?(form.apk_file?'تم نشر بيانات التطبيق، وملف APK ينتظر فحصه من قسم المراجعات.':'تمت إضافة التطبيق ونشره.'):'تم إرسال التطبيق وروابط منصاته للمراجعة.')
     setForm(blankForm())
     await refreshCatalog()
+    if(isAdmin)await refreshAdmin()
   }
 
   async function submitVersion(e,app) {
     e.preventDefault(); setMessage('')
+    if(versionDraft.file&&(versionDraft.platform!=='android'||!/\.apk$/i.test(versionDraft.file.name))){setMessage('اختر منصة Android وملف APK صالح الامتداد.');return}
     if(!versionDraft.external_url.trim()&&!versionDraft.file){setMessage('أضف رابط ملف أو ارفع ملف APK.');return}
     let source={}
     if(versionDraft.file){
@@ -386,11 +404,11 @@ export default function App() {
     const {error}=await supabase.from('apps').update({status:'published',reviewed_at:now,rejection_reason:null}).eq('id',id)
     if(error){setMessage('تعذر نشر التطبيق: '+error.message);return}
     const [versions,sources]=await Promise.all([
-      supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending'),
-      supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending')
+      supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending').neq('source_type','hosted_apk'),
+      supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending').eq('source_type','external_file')
     ])
     const followupErrors=[versions.error&&('الإصدارات: '+versions.error.message),sources.error&&('مصادر التنزيل: '+sources.error.message)].filter(Boolean)
-    setMessage(followupErrors.length?'نُشر التطبيق، لكن بقيت بعض الملفات/المصادر بحاجة إلى معالجة: '+followupErrors.join(' | '):'تم نشر التطبيق وروابط التنزيل المعلقة.')
+    setMessage(followupErrors.length?'نُشر التطبيق، لكن بقيت بعض الملفات/المصادر بحاجة إلى معالجة: '+followupErrors.join(' | '):'تم نشر التطبيق وروابطه الخارجية. ملفات APK المرفوعة تبقى بانتظار الفحص المستقل.')
     await refreshCatalog(); await refreshAdmin()
   }
   async function rejectApp(id) {
@@ -460,10 +478,29 @@ export default function App() {
     if(!error){await refreshAdmin();await refreshCatalog()}
   }
 
-  async function moderateSource(id,status) {
-    const {error}=await supabase.from('app_download_sources').update({status,published_at:status==='published'?new Date().toISOString():null}).eq('id',id)
+  async function moderateSource(id,status,review=null) {
+    if(!isAdmin)return false
+    const source=adminData.sources.find(x=>x.id===id)
+    const patch={status,published_at:status==='published'?new Date().toISOString():null}
+    if(status==='published'&&source?.source_type==='hosted_file'){
+      const verified=validateApkReview(review||{})
+      if(!verified){setMessage('أكمل بيانات الفحص اليدوي قبل النشر.');return false}
+      Object.assign(patch,verified,{reviewed_at:new Date().toISOString()})
+    }
+    const {error}=await supabase.from('app_download_sources').update(patch).eq('id',id)
     setMessage(error?error.message:(status==='published'?'تم اعتماد مصدر التنزيل.':'تم رفض مصدر التنزيل.'))
-    if(!error){refreshAdmin();refreshCatalog()}
+    if(!error){await refreshAdmin();await refreshCatalog()}
+    return !error
+  }
+  async function downloadForReview(source){
+    if(!isAdmin||!source.storage_path)return
+    const popup=window.open('about:blank','_blank')
+    if(popup)popup.opener=null
+    const {data,error}=await supabase.storage.from('app-files').createSignedUrl(source.storage_path,300)
+    const url=safeExternalUrl(data?.signedUrl)
+    if(error||!url){popup?.close();setMessage('تعذر فتح ملف المراجعة.');return}
+    if(popup)popup.location.href=url
+    else location.href=url
   }
   async function moderateTransfer(item,status) {
     let error=null
@@ -609,12 +646,13 @@ export default function App() {
       if(!error)setFavorites(old=>[...old,appId])
     }
   }
-  async function reportApp(appId) {
-    if(!session){setLoginOpen(true);return}
-    const details=prompt('اكتب تفاصيل البلاغ:')
-    if(details===null)return
-    const {error}=await supabase.from('app_reports').insert({app_id:appId,reporter_id:session.user.id,reason:'other',details})
+  async function reportApp(appId,reason,details) {
+    if(!session){setAuthMode('login');setLoginOpen(true);return false}
+    const payload=validateReport(reason,details)
+    if(!payload){setMessage('يرجى اختيار سبب صالح وكتابة تفاصيل مختصرة.');return false}
+    const {error}=await supabase.from('app_reports').insert({app_id:appId,reporter_id:session.user.id,...payload})
     setMessage(error?'تعذر إرسال البلاغ: '+error.message:'تم إرسال البلاغ إلى الإدارة.')
+    return !error
   }
   async function openDownload(app,platform,source) {
     let url=source?.external_url||null
@@ -669,14 +707,14 @@ export default function App() {
 
     {route==='publisher'&&<PublisherPage publisherApps={publisherApps} />}
 
-    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} />}
+    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
       <label>اسم الشركة أو الجهة (اختياري)<input value={devForm.organization_name} onChange={e=>setDevForm({...devForm,organization_name:e.target.value})}/></label>
-      <div className="form-row"><label>رقم الهاتف<input value={devForm.phone} onChange={e=>setDevForm({...devForm,phone:e.target.value})}/></label><label>واتساب<input value={devForm.whatsapp} onChange={e=>setDevForm({...devForm,whatsapp:e.target.value})}/></label></div>
+      <p className="notice">رقم الهاتف وواتساب للاستخدام الإداري فقط، ولا يظهران في صفحة المطور العامة.</p><div className="form-row"><label>رقم الهاتف<input value={devForm.phone} onChange={e=>setDevForm({...devForm,phone:e.target.value})}/></label><label>واتساب<input value={devForm.whatsapp} onChange={e=>setDevForm({...devForm,whatsapp:e.target.value})}/></label></div>
       <label>الموقع الإلكتروني<input type="url" value={devForm.website_url} onChange={e=>setDevForm({...devForm,website_url:e.target.value})}/></label>
       <label>نبذة تعريفية<textarea value={devForm.description} onChange={e=>setDevForm({...devForm,description:e.target.value})}/></label>
       <button className="primary">إرسال طلب الاعتماد</button>{message&&<p className="message">{message}</p>}</form>}</main>}
@@ -727,12 +765,12 @@ export default function App() {
       <section id="admin-pending" className="panel admin-panel admin-tab-panel" data-admin-section="developers"><b>طلبات اعتماد المطورين ({adminData.developers.length})</b>{adminData.developers.map(d=><div className="review-row" key={d.id}><div><strong>{d.organization_name||d.full_name}</strong><small>{d.full_name} · {d.phone||'لا يوجد هاتف'} · واتساب {d.whatsapp||'—'}</small><small>{d.website_url||'لا يوجد موقع'}</small><p>{d.description}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateDeveloper(d.id,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateDeveloper(d.id,'rejected')}>رفض</button></div></div>)}{!adminData.developers.length&&<p>لا توجد طلبات اعتماد معلقة.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="developers"><b>إدارة حسابات المطورين ({adminData.allDevelopers.length})</b>{adminData.allDevelopers.map(d=><div className="review-row" key={d.id}><div><strong>{d.organization_name||d.full_name||'مطور'}</strong><small>{d.full_name||'—'} · {d.phone||'لا يوجد هاتف'} · {d.whatsapp||'لا يوجد واتساب'}</small><small>{d.website_url||'لا يوجد موقع'} · الحالة: {({pending:'قيد المراجعة',approved:'معتمد',rejected:'مرفوض',suspended:'موقوف'})[d.status]||d.status}</small><p>{d.description}</p></div><div className="review-actions">{d.status!=='approved'&&<button className="approve" onClick={()=>moderateDeveloper(d.id,'approved')}>اعتماد / إعادة تفعيل</button>}{d.status==='approved'&&<button className="reject" onClick={()=>moderateDeveloper(d.id,'suspended')}>إيقاف الحساب</button>}{d.status==='pending'&&<button className="secondary" onClick={()=>moderateDeveloper(d.id,'rejected')}>رفض</button>}</div></div>)}{!adminData.allDevelopers.length&&<p>لا توجد حسابات مطورين مسجلة حتى الآن.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>تطبيقات بانتظار المراجعة ({adminData.apps.length})</b>{adminData.apps.map(a=><div className="review-row" key={a.id}><div><strong>{a.name}</strong><small>{a.listing_source==='admin'?'إضافة إدارية':publicName(a.developer)}</small><p>{a.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>approveApp(a.id)}>قبول ونشر</button><button className="reject" onClick={()=>rejectApp(a.id)}>رفض</button></div></div>)}{!adminData.apps.length&&<p>لا توجد تطبيقات معلقة.</p>}</section>
-      <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>إصدارات التطبيقات المرفوعة ({adminData.versions.length})</b>{adminData.versions.map(v=><div className="review-row" key={v.id}><div><strong>{v.app?.name||'تطبيق'}</strong><small>الإصدار {v.version_name} · {v.source_type==='hosted_apk'?'ملف مستضاف':v.source_type==='external_apk'?'رابط APK خارجي':'رابط رسمي'}</small><p>{v.release_notes||'لا توجد ملاحظات إصدار.'}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateVersion(v.id,'published')}>اعتماد الإصدار</button><button className="reject" onClick={()=>moderateVersion(v.id,'rejected')}>رفض</button></div></div>)}{!adminData.versions.length&&<p>لا توجد إصدارات معلقة.</p>}</section>
-      <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>مصادر تنزيل وإصدارات جديدة ({adminData.sources.length})</b>{adminData.sources.map(s=><div className="review-row" key={s.id}><div><strong>{s.app?.name||'تطبيق'}</strong><small>{platformNames[s.platform]} · {s.version_name||'إصدار جديد'} · {s.source_type==='hosted_file'?'ملف مرفوع':'رابط خارجي'}</small></div><div className="review-actions"><button className="approve" onClick={()=>moderateSource(s.id,'published')}>اعتماد</button><button className="reject" onClick={()=>moderateSource(s.id,'rejected')}>رفض</button></div></div>)}{!adminData.sources.length&&<p>لا توجد مصادر تنزيل معلقة.</p>}</section>
+      <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>إصدارات التطبيقات المرفوعة ({adminData.versions.length})</b>{adminData.versions.map(v=><div className="review-row" key={v.id}><div><strong>{v.app?.name||'تطبيق'}</strong><small>الإصدار {v.version_name} · {v.source_type==='hosted_apk'?'ملف مستضاف':v.source_type==='external_apk'?'رابط APK خارجي':'رابط رسمي'}</small><p>{v.release_notes||'لا توجد ملاحظات إصدار.'}</p></div><div className="review-actions">{v.source_type==='hosted_apk'?<small>الملفات القديمة تحتاج إعادة إرسالها عبر مصادر التنزيل.</small>:<button className="approve" onClick={()=>moderateVersion(v.id,'published')}>اعتماد الإصدار</button>}<button className="reject" onClick={()=>moderateVersion(v.id,'rejected')}>رفض</button></div></div>)}{!adminData.versions.length&&<p>لا توجد إصدارات معلقة.</p>}</section>
+      <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>مصادر تنزيل وإصدارات جديدة ({adminData.sources.length})</b>{adminData.sources.map(s=><div className="review-row" key={s.id}><div><strong>{s.app?.name||'تطبيق'}</strong><small>{platformNames[s.platform]} · {s.version_name||'إصدار جديد'} · {s.source_type==='hosted_file'?'ملف مرفوع':'رابط خارجي'}</small></div><div className="review-actions">{s.source_type==='hosted_file'?<HostedApkReview onDownload={()=>downloadForReview(s)} onReview={review=>moderateSource(s.id,'published',review)}/>:<button className="approve" onClick={()=>moderateSource(s.id,'published')}>اعتماد</button>}<button className="reject" onClick={()=>moderateSource(s.id,'rejected')}>رفض</button></div></div>)}{!adminData.sources.length&&<p>لا توجد مصادر تنزيل معلقة.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>طلبات تعديل التطبيقات ({adminData.changes.length})</b>{adminData.changes.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>المطور: {publicName(item.developer)}</small><p>{item.payload?.tagline}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateChange(item,'approved')}>اعتماد</button><button className="reject" onClick={()=>moderateChange(item,'rejected')}>رفض</button></div></div>)}{!adminData.changes.length&&<p>لا توجد تعديلات معلقة.</p>}</section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="requests"><b>طلبات نقل التطبيقات إلى المطورين ({adminData.transfers.length})</b>{adminData.transfers.map(item=><div className="review-row" key={item.id}><div><strong>{item.app?.name}</strong><small>طالب النقل: {publicName(item.developer)}</small><p>{item.message}</p></div><div className="review-actions"><button className="approve" onClick={()=>moderateTransfer(item,'approved')}>موافقة ونقل</button><button className="reject" onClick={()=>moderateTransfer(item,'rejected')}>رفض</button></div></div>)}{!adminData.transfers.length&&<p>لا توجد طلبات نقل معلقة.</p>}</section>
       <section id="admin-promotions" className="panel admin-panel admin-tab-panel" data-admin-section="promotions"><b>ترويج التطبيقات والتحكم بالأقسام</b><div className="form-row"><label>التطبيق<select value={promoAppId} onChange={e=>setPromoAppId(e.target.value)}><option value="">اختر تطبيقاً</option>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>القسم<select value={promoPlacement} onChange={e=>setPromoPlacement(e.target.value)}><option value="trending">التطبيقات الرائجة</option><option value="promoted">تطبيقات ننصحك بها</option></select></label></div><button className="primary" onClick={setPromotion}>إضافة إلى القسم</button>{promotions.map(p=><div className="review-row" key={p.id}><div><strong>{apps.find(a=>a.id===p.app_id)?.name||'تطبيق'}</strong><small>{p.placement==='trending'?'رائج':'ترشيح الإدارة'}</small></div><button className="reject" onClick={()=>removePromotion(p.id)}>إزالة</button></div>)}</section>
-      <section id="admin-reports" className="panel admin-panel admin-tab-panel" data-admin-section="reports"><b>البلاغات ({adminData.reports.length})</b>{adminData.reports.map(r=><div className="review-row" key={r.id}><div><strong>{r.app?.name||'تطبيق'}</strong><small>{r.reason} · {r.details||'دون تفاصيل'}</small></div><div className="review-actions">{r.status==='open'&&<button className="secondary" onClick={()=>updateReport(r.id,'reviewing')}>قيد المعالجة</button>}<button className="approve" onClick={()=>updateReport(r.id,'resolved')}>تم الحل</button><button className="reject" onClick={()=>updateReport(r.id,'dismissed')}>إغلاق</button></div></div>)}{!adminData.reports.length&&<p>لا توجد بلاغات مفتوحة.</p>}</section>
+      <section id="admin-reports" className="panel admin-panel admin-tab-panel" data-admin-section="reports"><b>البلاغات ({adminData.reports.length})</b>{adminData.reports.map(r=><div className="review-row" key={r.id}><div><strong>{r.app?.name||'تطبيق'}</strong><small>{reportReasons[r.reason]||r.reason} · {r.details||'دون تفاصيل'}</small></div><div className="review-actions">{r.status==='open'&&<button className="secondary" onClick={()=>updateReport(r.id,'reviewing')}>قيد المعالجة</button>}<button className="approve" onClick={()=>updateReport(r.id,'resolved')}>تم الحل</button><button className="reject" onClick={()=>updateReport(r.id,'dismissed')}>إغلاق</button></div></div>)}{!adminData.reports.length&&<p>لا توجد بلاغات مفتوحة.</p>}</section>
       <section id="admin-categories" className="panel admin-panel admin-tab-panel" data-admin-section="categories"><b>إدارة التصنيفات</b><form className="form form-row" onSubmit={createCategory}><label>اسم التصنيف<input required value={categoryForm.name_ar} onChange={e=>setCategoryForm({...categoryForm,name_ar:e.target.value})}/></label><label>الأيقونة<input value={categoryForm.icon} onChange={e=>setCategoryForm({...categoryForm,icon:e.target.value})}/></label><button className="primary">إضافة تصنيف</button></form><div className="category-admin-list">{adminData.categories.map(c=><div className="category-admin-row" key={c.id}><span>{c.icon} {c.name_ar} {!c.is_active&&<small> (مخفي)</small>}</span><div><button type="button" className="secondary" onClick={()=>editCategory(c)}>تعديل</button><button type="button" className={c.is_active?'reject':'approve'} onClick={()=>toggleCategoryActive(c)}>{c.is_active?'إخفاء':'تفعيل'}</button></div></div>)}</div></section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="users"><b>حسابات المستخدمين ({adminData.users.length})</b><div className="admin-app-tools"><input aria-label="بحث في المستخدمين" placeholder="ابحث بالاسم أو معرّف الحساب..." value={adminUserQuery} onChange={e=>setAdminUserQuery(e.target.value)}/></div>{adminData.users.filter(u=>normalize(u.full_name||'').includes(normalize(adminUserQuery))||u.id.toLowerCase().includes(normalize(adminUserQuery))).map(u=><div className="review-row" key={u.id}><div><strong>{u.full_name||'مستخدم بلا اسم'}</strong><small>نوع الحساب: {u.role==='admin'?'مدير':'مستخدم'} · تاريخ التسجيل: {new Date(u.created_at).toLocaleDateString('ar')}</small><small dir="ltr">{u.id}</small></div><span>عرض فقط</span></div>)}{!adminData.users.length&&<p>لا توجد حسابات ظاهرة أو لا تسمح صلاحيات قاعدة البيانات بعرضها.</p>}<p className="notice">إدارة الحظر وتعطيل تسجيل الدخول غير متاحة حالياً من الواجهة؛ لن أضع زر تعطيل لا ينفّذ إجراءً آمناً في قاعدة البيانات.</p></section>
       <section className="panel admin-panel admin-tab-panel" data-admin-section="tags"><b>إدارة الوسوم ({adminData.tags.length})</b><p>الوسوم تصف التطبيق بصفات تتجاوز التصنيف، مثل: حكومي، رسمي، دفع إلكتروني، بدون إنترنت.</p><form className="form form-row" onSubmit={createTag}><label>اسم الوسم<input required value={tagForm.name} onChange={e=>setTagForm({...tagForm,name:e.target.value})}/></label><label>المعرّف (اختياري)<input dir="ltr" value={tagForm.slug} onChange={e=>setTagForm({...tagForm,slug:e.target.value})} placeholder="official"/></label><button className="primary">إضافة وسم</button></form><div className="category-admin-list">{adminData.tags.map(tag=><div className="category-admin-row" key={tag.id}><span>{tag.name} <small dir="ltr">/{tag.slug}/</small> {!tag.is_active&&<small>(مخفي)</small>}</span><div><button type="button" className="secondary" onClick={()=>editTag(tag)}>تعديل</button><button type="button" className={tag.is_active?'reject':'approve'} onClick={()=>toggleTagActive(tag)}>{tag.is_active?'إخفاء':'تفعيل'}</button></div></div>)}</div>{!adminData.tags.length&&<p>لا توجد وسوم بعد. أضف الوسم الأول من النموذج أعلاه.</p>}</section>

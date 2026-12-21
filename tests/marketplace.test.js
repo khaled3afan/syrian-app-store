@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankForm, slug, normalize, publicName, initials, readAppRoute, safeExternalUrl } from '../src/features/marketplaceHelpers.js'
+import { blankForm, slug, normalize, publicName, initials, readAppRoute, safeExternalUrl, normalizeSha256, validateApkReview, validateReport, publicDeveloperFor } from '../src/features/marketplaceHelpers.js'
 import { searchCatalog, buildHomeSections } from '../src/features/catalog.js'
 
 test('Arabic search normalizes alef, diacritics and alif maqsura', () => {
@@ -67,4 +67,26 @@ test('external navigation only accepts absolute HTTP or HTTPS links', () => {
   for (const invalid of ['javascript:alert(1)', 'data:text/html,test', 'file:///tmp/test', '//example.com', '/app', 'https://u:p@example.com', '', null]) {
     assert.equal(safeExternalUrl(invalid), null)
   }
+})
+
+test('manual APK review requires two SHA-256 fingerprints, summary and confirmation', () => {
+  const hash='A'.repeat(64), signature='b'.repeat(64)
+  assert.equal(normalizeSha256(hash),'a'.repeat(64))
+  assert.equal(normalizeSha256('aa:'.repeat(31)+'aa'),'a'.repeat(64))
+  assert.equal(normalizeSha256('bad'),null)
+  assert.equal(validateApkReview({sha256:hash,signature,note:'short',confirmed:true}),null)
+  assert.equal(validateApkReview({sha256:hash,signature,note:'Manual review summary',confirmed:false}),null)
+  assert.deepEqual(validateApkReview({sha256:hash,signature,note:' Manual review summary ',confirmed:true}),{reviewed_sha256:'a'.repeat(64),reviewed_signature_sha256:signature,review_note:'Manual review summary'})
+})
+test('reports require a supported reason, bounded details, and explanation for other', () => {
+  assert.deepEqual(validateReport('broken_link',''),{reason:'broken_link',details:null})
+  assert.equal(validateReport('invalid','text'),null)
+  assert.equal(validateReport('other','  '),null)
+  assert.equal(validateReport('fake','x'.repeat(2001)),null)
+  assert.deepEqual(validateReport('other',' detail '),{reason:'other',details:'detail'})
+})
+test('application publisher lookup only uses the public directory', () => {
+  const publisher={id:'d',full_name:'Public developer'}
+  assert.equal(publicDeveloperFor({developer_id:'d'},[publisher]),publisher)
+  assert.equal(publicDeveloperFor({developer_id:'private',developer:{full_name:'private'}},[publisher]),null)
 })

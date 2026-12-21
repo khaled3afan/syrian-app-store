@@ -39,3 +39,26 @@ export function safeExternalUrl(value) {
     return null
   }
 }
+
+export function normalizeSha256(value) {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase().replace(/:/g, '') : ''
+  return /^[a-f0-9]{64}$/.test(clean) ? clean : null
+}
+export function validateApkReview({sha256,signature,note,confirmed}) {
+  const hash = normalizeSha256(sha256), signer = normalizeSha256(signature)
+  const summary = String(note || '').trim()
+  if (!confirmed || !hash || !signer || summary.length < 10 || summary.length > 2000) return null
+  return { reviewed_sha256:hash, reviewed_signature_sha256:signer, review_note:summary }
+}
+export const reportReasons = {
+  fake:'تطبيق أو ناشر مزيّف',malware:'اشتباه بملف ضار',broken_link:'رابط تنزيل معطّل',copyright:'انتهاك حقوق الملكية',other:'سبب آخر'
+}
+export function validateReport(reason,details) {
+  if (!Object.hasOwn(reportReasons,reason)) return null
+  const description = String(details || '').trim()
+  if (description.length > 2000 || (reason === 'other' && !description)) return null
+  return { reason, details:description || null }
+}
+export function publicDeveloperFor(app, directory) {
+  return directory.find(d=>d.id===app.developer_id) || null
+}

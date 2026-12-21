@@ -56,3 +56,5 @@ https://khaled3afan.github.io/syrian-app-store/
 
 - [نتائج مراجعة الأمان](SECURITY.md).
 - [قيود الأمان المطبقة](supabase/security_hardening.sql). لا تعِد تشغيل سكربتات التأسيس أو الترحيلات المسجلة على قاعدة الإنتاج.
+
+- [اختبار أدوار قاعدة البيانات](supabase/tests/security_roles.sql) (لبيئة مخصصة للاختبار). ترحيل خصوصية المطورين ومراجعة APK محفوظ في سجل Supabase الخاص.

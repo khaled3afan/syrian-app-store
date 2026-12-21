@@ -27,3 +27,15 @@ export const readAppRoute = (currentLocation = globalThis.location) => {
   return routePart.split(/[?&]/)[0] || 'home'
 }
 
+
+// Downloads and external navigation must use ordinary web URLs.
+export function safeExternalUrl(value) {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value.trim())
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null
+    return url.href
+  } catch {
+    return null
+  }
+}

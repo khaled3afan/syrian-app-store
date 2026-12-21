@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankForm, slug, normalize, publicName, initials, readAppRoute } from '../src/features/marketplaceHelpers.js'
+import { blankForm, slug, normalize, publicName, initials, readAppRoute, safeExternalUrl } from '../src/features/marketplaceHelpers.js'
 import { searchCatalog, buildHomeSections } from '../src/features/catalog.js'
 
 test('Arabic search normalizes alef, diacritics and alif maqsura', () => {
@@ -59,4 +59,12 @@ test('home sections prioritize picked apps and do not duplicate them across sect
   assert.deepEqual(sections.map(s=>s.key),['trending','government','popular','new'])
   assert.deepEqual(sections.flatMap(s=>s.items.map(a=>a.id)),['a','g2','p','n'])
   assert.deepEqual(buildHomeSections([],[],[],[],[]),[])
+})
+
+test('external navigation only accepts absolute HTTP or HTTPS links', () => {
+  assert.equal(safeExternalUrl('https://example.com/app'), 'https://example.com/app')
+  assert.equal(safeExternalUrl('http://example.com'), 'http://example.com/')
+  for (const invalid of ['javascript:alert(1)', 'data:text/html,test', 'file:///tmp/test', '//example.com', '/app', 'https://u:p@example.com', '', null]) {
+    assert.equal(safeExternalUrl(invalid), null)
+  }
 })

@@ -1,5 +1,5 @@
 import { AppCard, AppSection } from '../components/AppCards.jsx'
-import { defaults, initials, platformNames, publicName } from '../features/marketplaceHelpers.js'
+import { defaults, initials, platformNames, publicName, safeExternalUrl } from '../features/marketplaceHelpers.js'
 
 export function HomePage({searchBox,categoriesView,loading,catalogError,homeSections,apps}) {
   return <main>
@@ -29,10 +29,10 @@ export function PublisherPage({publisherApps}) {
 }
 
 export function DeveloperProfilePage({publicDeveloper,developerApps}) {
-  return <main className="inner"><a className="back" href="#/">← الرئيسية</a>{publicDeveloper?<><div className="page-title"><small>المطور</small><h1>{publicName(publicDeveloper)}</h1><p>{publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'}</p>{publicDeveloper.website_url&&<a className="secondary" href={publicDeveloper.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}</div><div className="app-grid">{developerApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!developerApps.length&&<div className="empty">لا توجد تطبيقات منشورة لهذا المطور حالياً.</div>}</>:<div className="empty">جارٍ تحميل صفحة المطور...</div>}</main>
+  return <main className="inner"><a className="back" href="#/">← الرئيسية</a>{publicDeveloper?<><div className="page-title"><small>المطور</small><h1>{publicName(publicDeveloper)}</h1><p>{publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'}</p>{safeExternalUrl(publicDeveloper.website_url)&&<a className="secondary" href={safeExternalUrl(publicDeveloper.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}</div><div className="app-grid">{developerApps.map(a=><AppCard key={a.id} app={a}/>)}</div>{!developerApps.length&&<div className="empty">لا توجد تطبيقات منشورة لهذا المطور حالياً.</div>}</>:<div className="empty">جارٍ تحميل صفحة المطور...</div>}</main>
 }
 
-export function AppDetailPage({detail,isAdmin,openAdminEdit,openDownload,favorites,toggleFavorite,reportApp,relatedApps,detailPromoted}) {
+export function AppDetailPage({detail,isAdmin,openAdminEdit,openDownload,favorites,toggleFavorite,reportApp,relatedApps,detailPromoted,message}) {
   return <main className="inner narrow">{detail?<><a className="back" href="#/">← العودة للتطبيقات</a><article className="detail">
       <div className="detail-top"><div className="app-icon large">{detail.icon_url?<img src={detail.icon_url} alt=""/>:initials(detail.name)}</div><div className="detail-heading"><small><a href={'#/category/'+(detail.category?.slug||'')}>{detail.category?.name_ar||'تطبيق سوري'}</a></small><h1>{detail.name}</h1><p>{detail.tagline}</p>
         {detail.listing_source==='admin'?<><a className="publisher-link" href="#/publisher">الناشر: متجر تطبيقات سوريا</a>{detail.original_developer_name&&<small className="original-developer">المطور: {detail.original_developer_name}</small>}</>:<a className="developer-link" href={detail.developer_id?'#/developer-profile/'+detail.developer_id:'#/developer'}>المطور: {publicName(detail.developer)}</a>}
@@ -40,11 +40,12 @@ export function AppDetailPage({detail,isAdmin,openAdminEdit,openDownload,favorit
       <div className="detail-actions">{detail.app_platforms?.length>0&&<button className="primary detail-install" onClick={()=>{const p=detail.app_platforms.find(x=>x.platform==='android')||detail.app_platforms[0];const source=(detail.app_download_sources||[]).find(x=>x.platform===p.platform&&x.status==='published');openDownload(detail,p.platform,p.store_url||p.website_url?null:source)}}>تنزيل التطبيق ↓</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ تعديل التطبيق</button>}<button className="secondary" onClick={()=>toggleFavorite(detail.id)}>{favorites.includes(detail.id)?'★ في المفضلة':'☆ أضف للمفضلة'}</button><button className="secondary" onClick={()=>reportApp(detail.id)}>إبلاغ عن التطبيق</button></div>
       <div className="detail-facts">{(detail.app_platforms||[]).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
       <div className="platform-downloads"><h3>المنصات والتنزيل</h3>{(detail.app_platforms||[]).map(p=><div className="platform-row" key={p.id}><b>{platformNames[p.platform]}</b><div className="platform-links">{p.store_url&&<button className="primary" onClick={()=>openDownload(detail,p.platform,null)}>{p.platform==='android'?'Google Play':p.platform==='ios'?'App Store':'فتح الموقع'} ↗</button>}{p.website_url&&<button className="secondary" onClick={()=>openDownload(detail,p.platform,null)}>زيارة الموقع ↗</button>}{(detail.app_download_sources||[]).filter(s=>s.platform===p.platform&&s.status==='published').map(s=><button key={s.id} className="secondary" onClick={()=>openDownload(detail,p.platform,s)}>{s.label||('تنزيل مباشر'+(s.version_name?' · '+s.version_name:''))} ↓</button>)}</div></div>)}
-        {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published').map(v=><a key={v.id} className="primary" href={v.external_url} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
+        {!(detail.app_platforms||[]).length&&(detail.app_versions||[]).filter(v=>v.status==='published'&&safeExternalUrl(v.external_url)).map(v=><a key={v.id} className="primary" href={safeExternalUrl(v.external_url)} target="_blank" rel="noreferrer">مصدر التنزيل ↗</a>)}
       </div>
       {(detail.app_screenshots||[]).length>0&&<div className="screenshots"><h3>صور التطبيق</h3><div>{detail.app_screenshots.sort((a,b)=>a.sort_order-b.sort_order).map(s=><img key={s.id} src={s.image_url} alt={s.alt_text||detail.name}/>)}</div></div>}
       <div className="description"><h3>حول التطبيق</h3><p>{detail.description}</p></div>
-      {detail.website_url&&<a className="secondary official-site" href={detail.website_url} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}
+      {safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}
+      {message&&<p className="message" role="status">{message}</p>}
       <div className="notice">يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.</div>
     </article>
     {relatedApps.length>0&&<AppSection title="تطبيقات مشابهة" subtitle="من التصنيف نفسه" items={relatedApps}/>}

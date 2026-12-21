@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
-import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute } from './features/marketplaceHelpers.js'
+import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl } from './features/marketplaceHelpers.js'
 import { AppCard } from './components/AppCards.jsx'
 import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { searchCatalog, buildHomeSections } from './features/catalog.js'
@@ -623,7 +623,8 @@ export default function App() {
       if(popup) popup.opener=null
       const {data,error}=await supabase.storage.from('app-files').createSignedUrl(source.storage_path,3600)
       if(error||!data?.signedUrl){popup?.close();setMessage('تعذر إنشاء رابط تنزيل آمن للملف.');return}
-      url=data.signedUrl
+      url=safeExternalUrl(data.signedUrl)
+      if(!url){popup?.close();setMessage('رابط التنزيل غير صالح.');return}
       if(popup) popup.location.href=url
       else location.href=url
     }else{
@@ -631,7 +632,8 @@ export default function App() {
         const p=(app.app_platforms||[]).find(x=>x.platform===platform)
         url=p?.store_url||p?.website_url||null
       }
-      if(!url)return
+      url=safeExternalUrl(url)
+      if(!url){setMessage('رابط التنزيل غير صالح.');return}
       window.open(url,'_blank','noopener,noreferrer')
     }
     await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
@@ -669,7 +671,7 @@ export default function App() {
 
     {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} relatedApps={relatedApps} detailPromoted={detailPromoted} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>

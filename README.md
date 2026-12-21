@@ -51,3 +51,8 @@ https://khaled3afan.github.io/syrian-app-store/
 - [خطة الاختبار](TESTING.md)
 
 استخدم `npm ci` لتثبيت الاعتماديات وفق ملف القفل، ثم `npm test` لاختبارات الوحدات و`npm run build` للتحقق من البناء.
+
+## سجل الأمان
+
+- [نتائج مراجعة الأمان](SECURITY.md).
+- [قيود الأمان المطبقة](supabase/security_hardening.sql). لا تعِد تشغيل سكربتات التأسيس أو الترحيلات المسجلة على قاعدة الإنتاج.

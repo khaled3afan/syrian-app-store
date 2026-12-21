@@ -18,13 +18,13 @@ export function HostedApkReview({onDownload,onReview}) {
     <button type="button" className="secondary" onClick={onDownload}>تنزيل للفحص</button>
     <button type="button" className="approve" onClick={()=>setExpanded(!expanded)}>تسجيل المراجعة</button>
     {expanded&&<form className="form inline-form" onSubmit={submit}>
-      <p>افحص الملف خارج المتجر وتحقق من الناشر وتوقيعه قبل الاعتماد. تسجيل البصمة ليس فحصاً للبرمجيات الضارة.</p>
+      <p>افحص الملف خارج المتجر وتحقق من الناشر وتوقيعه قبل الاعتماد. ستُقارن بصمة الملف المدخلة بالنسخة المرفوعة قبل النشر. تسجيل البصمة ليس فحصاً للبرمجيات الضارة.</p>
       <label>بصمة الملف SHA-256<input required dir="ltr" value={sha256} onChange={e=>setSha256(e.target.value)}/></label>
       <label>بصمة شهادة التوقيع SHA-256<input required dir="ltr" value={signature} onChange={e=>setSignature(e.target.value)}/></label>
       <label>ملخص المراجعة العام (لا تكتب معلومات خاصة)<textarea required minLength={10} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> تحققت من المصدر والتوقيع وفحصت الملف يدوياً.</label>
       {error&&<p role="alert">{error}</p>}
-      <button className="primary" disabled={busy}>{busy?'جارٍ الحفظ...':'اعتماد الملف ونشره'}</button>
+      <button className="primary" disabled={busy}>{busy?'جارٍ التحقق من الملف...':'اعتماد الملف ونشره'}</button>
     </form>}
   </div>
 }

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateApkReview, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
+import { getDownloadClientToken, sha256ApkBlob } from './features/downloadSafety.js'
+import { InformationPage } from './pages/InformationPage.jsx'
 import { AppCard } from './components/AppCards.jsx'
 import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
@@ -485,6 +487,13 @@ export default function App() {
     if(status==='published'&&source?.source_type==='hosted_file'){
       const verified=validateApkReview(review||{})
       if(!verified){setMessage('أكمل بيانات الفحص اليدوي قبل النشر.');return false}
+      try {
+        if(!source.storage_path)throw new Error('Missing storage path')
+        const {data,error}=await supabase.storage.from('app-files').download(source.storage_path)
+        if(error||!data)throw new Error('Download failed')
+        const actual=await sha256ApkBlob(data)
+        if(actual!==verified.reviewed_sha256){setMessage('بصمة الملف المرفوع لا تطابق البصمة المدخلة. لم يتم النشر.');return false}
+      }catch{setMessage('تعذر التحقق من بصمة الملف المرفوع أو أن الملف غير صالح. لم يتم النشر.');return false}
       Object.assign(patch,verified,{reviewed_at:new Date().toISOString()})
     }
     const {error}=await supabase.from('app_download_sources').update(patch).eq('id',id)
@@ -674,7 +683,7 @@ export default function App() {
       if(!url){setMessage('رابط التنزيل غير صالح.');return}
       window.open(url,'_blank','noopener,noreferrer')
     }
-    await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null})
+    await supabase.from('app_download_events').insert({app_id:app.id,platform,source_id:source?.id||null,client_token:getDownloadClientToken()})
     refreshCatalog()
   }
 
@@ -700,6 +709,8 @@ export default function App() {
     </header>
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={apps} />}
+
+    {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
@@ -785,7 +796,7 @@ export default function App() {
         {message&&<p className="message">{message}</p>}
       </form></>}
     </main>}
-    <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
+    <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
       <a className={route==='home'?'active':''} href="#/"><span>⌂</span><small>الرئيسية</small></a>

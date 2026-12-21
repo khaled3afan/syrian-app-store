@@ -90,3 +90,28 @@ test('application publisher lookup only uses the public directory', () => {
   assert.equal(publicDeveloperFor({developer_id:'d'},[publisher]),publisher)
   assert.equal(publicDeveloperFor({developer_id:'private',developer:{full_name:'private'}},[publisher]),null)
 })
+
+test('APK digest matches actual bytes and rejects malformed files', async () => {
+  const {sha256ApkBlob}=await import('../src/features/downloadSafety.js')
+  const {createHash,webcrypto}=await import('node:crypto')
+  const bytes=Uint8Array.of(0x50,0x4b,3,4,42,99)
+  const expected=createHash('sha256').update(bytes).digest('hex')
+  assert.equal(await sha256ApkBlob(new Blob([bytes]),webcrypto),expected)
+  const modified=new Blob([Uint8Array.of(0x50,0x4b,3,4,42,100)])
+  assert.notEqual(await sha256ApkBlob(modified,webcrypto),expected)
+  await assert.rejects(sha256ApkBlob(new Blob(['not an apk']),webcrypto))
+  await assert.rejects(sha256ApkBlob(new Blob([]),webcrypto))
+  await assert.rejects(sha256ApkBlob({size:200*1024*1024+1},webcrypto))
+})
+
+test('download identifier persists and storage failure does not break downloads', async () => {
+  const {getDownloadClientToken}=await import('../src/features/downloadSafety.js')
+  const {webcrypto}=await import('node:crypto')
+  const map=new Map()
+  const storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)}
+  const token=getDownloadClientToken(storage,webcrypto)
+  assert.match(token,/^[0-9a-f-]{36}$/)
+  assert.equal(getDownloadClientToken(storage,webcrypto),token)
+  const broken={getItem(){throw Error('disabled')},setItem(){throw Error('disabled')}}
+  assert.equal(getDownloadClientToken(broken,webcrypto),token)
+})

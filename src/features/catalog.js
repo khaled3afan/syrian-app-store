@@ -18,7 +18,7 @@ export function buildHomeSections(apps, categoriesView, popularApps, newApps, tr
     const government=categoriesView.find(c=>c.slug==='government'||c.name_ar.includes('حكومي'))
     const communication=categoriesView.find(c=>c.slug==='communication'||c.name_ar.includes('اتصالات'))
     if(government)add('government','تطبيقات حكومية','الخدمات والمنصات الرسمية',apps.filter(a=>(a.category_ids||[]).includes(government.id)||a.category_id===government.id))
-    add('popular','الأكثر تحميلاً','بحسب عمليات التنزيل المسجلة فعلياً',popularApps)
+    add('popular','الأكثر نقرًا على التنزيل','بحسب نقرات التنزيل المسجلة، لا التثبيتات',popularApps)
     if(communication)add('communication','تطبيقات الاتصالات والشبكة','الاتصالات والخدمات الرقمية',apps.filter(a=>(a.category_ids||[]).includes(communication.id)||a.category_id===communication.id))
     categoriesView.filter(c=>c.id!==government?.id&&c.id!==communication?.id).forEach(c=>add(c.slug,c.name_ar,'تطبيقات ضمن هذا المجال',apps.filter(a=>(a.category_ids||[]).includes(c.id)||a.category_id===c.id)))
     add('new','أُضيفت حديثاً','أحدث التطبيقات المنشورة',newApps)

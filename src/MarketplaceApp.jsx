@@ -7,7 +7,9 @@ import { InformationPage } from './pages/InformationPage.jsx'
 import { AppCard } from './components/AppCards.jsx'
 import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
-import { searchCatalog, buildHomeSections } from './features/catalog.js'
+import { CatalogPage } from './pages/CatalogPage.jsx'
+import { Search, House, LayoutGrid, UserRound, Settings } from 'lucide-react'
+import { searchCatalog, buildHomeSections, browseQuery, browsePath } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
 
 export default function App() {
@@ -39,6 +41,9 @@ export default function App() {
   const [category,setCategory] = useState('all')
   const [route,setRoute] = useState(readAppRoute)
   const [detail,setDetail] = useState(null)
+  const [detailLoading,setDetailLoading] = useState(true)
+  const [detailError,setDetailError] = useState(false)
+  const [detailRetry,setDetailRetry] = useState(0)
   const [publicDeveloper,setPublicDeveloper] = useState(null)
   const [developerPageLoading,setDeveloperPageLoading] = useState(false)
   const [message,setMessage] = useState('')
@@ -216,12 +221,6 @@ export default function App() {
   }, [route])
 
   useEffect(() => {
-    if (!searchFocus || route !== 'home') return
-    document.querySelector('.store-hero .search input')?.focus()
-    setSearchFocus(false)
-  }, [route, searchFocus])
-
-  useEffect(() => {
     async function loadMyApps() {
       if (!developer || !session || !supabase) { setMyApps([]); return }
       const {data} = await supabase.from('apps').select('*,category:categories(name_ar,slug),app_platforms(*),app_download_sources(*)').eq('developer_id',developer.id).order('created_at',{ascending:false})
@@ -232,21 +231,26 @@ export default function App() {
 
   useEffect(() => {
     let active = true
-    setDetail(null)
+    setDetail(null);setDetailError(false);setDetailLoading(true)
     async function loadDetail() {
-      if (!route.startsWith('app/') || !supabase) return
-      let appSlug
-      try { appSlug=decodeURIComponent(route.slice(4)) } catch { return }
-      const {data} = await supabase.from('apps').select('*,category:categories!apps_category_id_fkey(id,name_ar,slug),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*),app_tags(tag:tags(name,slug))').eq('slug',appSlug).eq('status','published').maybeSingle()
-      if (!active || !data) return
-      const {data:publisher}=data.developer_id
-        ? await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',data.developer_id).maybeSingle()
-        : {data:null}
-      if(active)setDetail({...data,developer:publisher || null})
+      if (!route.startsWith('app/')) return
+      try {
+        if(!supabase)throw new Error('Unavailable')
+        let appSlug
+        try { appSlug=decodeURIComponent(route.slice(4)) } catch { return }
+        const {data,error} = await supabase.from('apps').select('*,category:categories!apps_category_id_fkey(id,name_ar,slug),app_platforms(*),app_download_sources(*),app_screenshots(*),app_versions(*),app_tags(tag:tags(name,slug))').eq('slug',appSlug).eq('status','published').maybeSingle()
+        if(error)throw error
+        if (!active || !data) return
+        const {data:publisher}=data.developer_id
+          ? await supabase.from('developer_directory').select('id,full_name,organization_name,website_url,description').eq('id',data.developer_id).maybeSingle()
+          : {data:null}
+        if(active)setDetail({...data,developer:publisher || null})
+      }catch{if(active)setDetailError(true)}
+      finally{if(active)setDetailLoading(false)}
     }
     loadDetail()
     return () => {active=false}
-  }, [route])
+  }, [route,detailRetry])
 
   useEffect(() => {
     let active=true
@@ -265,12 +269,12 @@ export default function App() {
   const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
   const searchResults = useMemo(() => searchCatalog(query, apps, categoriesView, developers),[query,apps,categoriesView,developers])
 
-  const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0).slice(0,6):[],[apps,eventCounts,downloadEvents])
-  const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,6),[apps])
+  const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0):[],[apps,eventCounts,downloadEvents])
+  const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)),[apps])
   const trendingApps = useMemo(()=>{
     const ids=promotions.filter(p=>p.placement==='trending').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
     const chosen=ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
-    return chosen.length?chosen:apps.filter(a=>a.is_featured).slice(0,6)
+    return chosen.length?chosen:apps.filter(a=>a.is_featured)
   },[promotions,apps])
   const promotedApps = useMemo(()=>{
     const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
@@ -663,8 +667,8 @@ export default function App() {
     setMessage(error?'تعذر إرسال البلاغ: '+error.message:'تم إرسال البلاغ إلى الإدارة.')
     return !error
   }
-  async function openDownload(app,platform,source) {
-    let url=source?.external_url||null
+  async function openDownload(app,platform,source,explicitUrl=null) {
+    let url=source?.external_url||explicitUrl||null
     if(source?.storage_path){
       const popup=window.open('about:blank','_blank')
       if(popup) popup.opener=null
@@ -696,31 +700,38 @@ export default function App() {
   const relatedApps=detail?apps.filter(a=>a.id!==detail.id&&a.category_id===detail.category_id).slice(0,4):[]
   const detailPromoted=detail?apps.filter(a=>a.id!==detail.id&&promotions.some(p=>p.placement==='promoted'&&p.app_id===a.id)).slice(0,4):[]
 
-  const searchBox = <div className="search-wrap">
-    <div className="search"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن تطبيق أو مطور أو تصنيف..." aria-label="البحث"/>{query&&<button type="button" className="clear-search" onClick={()=>setQuery('')}>×</button>}</div>
-    {query.trim().length>=2&&<div className="search-results">{searchResults.length?searchResults.map((r,i)=><a key={r.type+'-'+i} href={r.href} onClick={()=>setQuery('')}><i>{r.icon}</i><span><b>{r.title}</b><small>{r.subtitle}</small></span><em>←</em></a>):<div className="search-no-results">لا توجد نتائج مطابقة لعبارة «{query}»</div>}</div>}
+  const isBrowse=route==='browse'||route.startsWith('browse/')||route.startsWith('search/')
+  const browseMode=route.startsWith('browse/')?route.slice(7):'all'
+  const browseApps=browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
+  const browseTitle=({trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||'جميع التطبيقات'
+  const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
+    <form className="search" role="search" onSubmit={e=>{e.preventDefault();location.hash=browsePath(query).slice(1);setSearchFocus(false);setQuery('')}}>
+      <Search size={22} aria-hidden="true"/><input value={query} onFocus={()=>setSearchFocus(true)} onChange={e=>{setQuery(e.target.value);setSearchFocus(true)}} placeholder="ابحث عن تطبيق أو مطور أو تصنيف..." aria-label="البحث"/>{query&&<button type="button" className="clear-search" aria-label="مسح البحث" onClick={()=>setQuery('')}>×</button>}<button type="submit">بحث</button>
+    </form>
+    {searchFocus&&query.trim().length>=2&&<div className="search-results">{searchResults.length?searchResults.map((r,i)=><a key={r.type+'-'+i} href={r.href} onClick={()=>{setQuery('');setSearchFocus(false)}}><i>{r.icon}</i><span><b>{r.title}</b><small>{r.subtitle}</small></span><em>←</em></a>):<div className="search-no-results">لا توجد اقتراحات مطابقة</div>}<a className="all-search-results" href={browsePath(query)} onClick={()=>{setQuery('');setSearchFocus(false)}}>عرض جميع نتائج البحث ←</a></div>}
   </div>
 
   return <div className="shell">
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
-      <nav><a className={route==='home'?'active':''} href="#/">الرئيسية</a><a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} href="#/developer">للمطورين</a></nav>
+      <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} href="#/">الرئيسية</a><a className={isBrowse?'active':''} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} href="#/developer">للمطورين</a></nav>
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
-    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={apps} />}
+    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={apps} onRetry={refreshCatalog} />}
 
+    {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
-    {route.startsWith('category/')&&<CategoryPage categoriesView={categoriesView} selectedCategory={selectedCategory} categoryApps={categoryApps} />}
+    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} />}
 
     {route==='publisher'&&<PublisherPage publisherApps={publisherApps} />}
 
     {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
@@ -796,13 +807,14 @@ export default function App() {
         {message&&<p className="message">{message}</p>}
       </form></>}
     </main>}
+    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','admin','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
-      <a className={route==='home'?'active':''} href="#/"><span>⌂</span><small>الرئيسية</small></a>
-      <a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories"><span>▦</span><small>التصنيفات</small></a>
-      <button type="button" onClick={()=>{setSearchFocus(true);if(route!=='home')location.hash='/';else document.querySelector('.store-hero .search input')?.focus()}}><span>⌕</span><small>بحث</small></button>
-      {session?<a className={isAdmin?'active':''} href={isAdmin?'#/admin':'#/dashboard'}><span>{isAdmin?'⚙':'◉'}</span><small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><span>◉</span><small>حسابي</small></button>}
+      <a className={route==='home'?'active':''} href="#/"><House size={23}/><small>الرئيسية</small></a>
+      <a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories"><LayoutGrid size={23}/><small>التصنيفات</small></a>
+      <a className={isBrowse?'active':''} href="#/browse"><Search size={23}/><small>بحث</small></a>
+      {session?<a className={route==='admin'||route==='dashboard'?'active':''} href={isAdmin?'#/admin':'#/dashboard'}>{isAdmin?<Settings size={23}/>:<UserRound size={23}/>}<small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><UserRound size={23}/><small>حسابي</small></button>}
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

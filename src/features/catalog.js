@@ -24,3 +24,40 @@ export function buildHomeSections(apps, categoriesView, popularApps, newApps, tr
     add('new','أُضيفت حديثاً','أحدث التطبيقات المنشورة',newApps)
     return sections
 }
+
+// Search each word across the public catalog; prioritize a close name match.
+export function filterCatalogApps(apps, {query='',category='all',platform='all',sort='relevance',counts={}} = {}) {
+    const q=normalize(query), words=q.split(/\s+/).filter(Boolean)
+    const matches=(field,word)=>field.includes(word)||(word.startsWith('ال')&&word.length>=5&&field.includes(word.slice(2)))
+    const ranked=apps.filter(a=>{
+        if(category!=='all' && a.category?.slug!==category && !a.categories?.some(c=>c.slug===category))return false
+        if(platform!=='all' && !appPlatforms(a).includes(platform))return false
+        const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar)].map(normalize)
+        return words.every(word=>fields.some(f=>matches(f,word)))
+    }).map((app,index)=>{
+        const name=normalize(app.name)
+        return {app,index,score:!q?0:name===q?4:name.startsWith(q)?3:name.includes(q)?2:words.every(w=>matches(name,w))?1:0}
+    })
+    ranked.sort((a,b)=>{
+        if(sort==='name')return a.app.name.localeCompare(b.app.name,'ar')||a.index-b.index
+        if(sort==='new')return (Date.parse(b.app.created_at)||0)-(Date.parse(a.app.created_at)||0)||a.index-b.index
+        if(sort==='popular')return (counts[b.app.id]||0)-(counts[a.app.id]||0)||a.index-b.index
+        return b.score-a.score||a.index-b.index
+    })
+    return ranked.map(x=>x.app)
+}
+
+export function appPlatforms(app) {
+    const platforms=(app.app_platforms||[]).map(p=>p.platform)
+    return [...new Set((platforms.length?platforms:[app.platform]).filter(p=>['android','ios','web'].includes(p)))]
+}
+
+export function browseQuery(route) {
+    if(!route.startsWith('search/'))return ''
+    try{return decodeURIComponent(route.slice(7))}catch{return ''}
+}
+
+export function browsePath(query) {
+    const q=String(query||'').trim()
+    return q?'#/search/'+encodeURIComponent(q):'#/browse'
+}

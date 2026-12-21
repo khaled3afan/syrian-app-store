@@ -115,3 +115,33 @@ test('download identifier persists and storage failure does not break downloads'
   const broken={getItem(){throw Error('disabled')},setItem(){throw Error('disabled')}}
   assert.equal(getDownloadClientToken(broken,webcrypto),token)
 })
+
+test('full catalog search matches multiple Arabic words, ranks names, and does not truncate', async () => {
+  const {filterCatalogApps}=await import('../src/features/catalog.js')
+  const rows=[{id:'desc',name:'دليل',description:'تطبيق أحمد للخدمات'}, app, ...Array.from({length:10},(_,i)=>({...app,id:'x'+i}))]
+  const matched=filterCatalogApps(rows,{query:'أَحمد الخدمات'})
+  assert.equal(matched.length,12)
+  assert.equal(matched[0].id,'a')
+  assert.deepEqual(filterCatalogApps(rows,{query:'لا يوجد'}),[])
+})
+
+test('catalog filters multiple categories and platforms, sorts without mutating input', async () => {
+  const {filterCatalogApps,appPlatforms}=await import('../src/features/catalog.js')
+  const rows=[
+    {id:'1',name:'ب',created_at:'2025-01-01',categories:[{slug:'finance'},{slug:'government'}],app_platforms:[{platform:'android'},{platform:'web'},{platform:'android'}]},
+    {id:'2',name:'أ',platform:'ios',created_at:'2026-01-01',category:{slug:'government'}}
+  ]
+  assert.deepEqual(appPlatforms(rows[0]),['android','web'])
+  assert.deepEqual(filterCatalogApps(rows,{category:'government',platform:'ios'}).map(x=>x.id),['2'])
+  assert.deepEqual(filterCatalogApps(rows,{sort:'new'}).map(x=>x.id),['2','1'])
+  assert.deepEqual(filterCatalogApps(rows,{sort:'popular',counts:{1:1,2:2}}).map(x=>x.id),['2','1'])
+  assert.deepEqual(rows.map(x=>x.id),['1','2'])
+})
+
+test('search links preserve Arabic spaces, reserved characters and malformed paths safely', async () => {
+  const {browsePath,browseQuery}=await import('../src/features/catalog.js')
+  const path=browsePath(' تطبيق / سوريا & خدمات؟ ')
+  assert.equal(browseQuery(readAppRoute({hash:path,search:''})),'تطبيق / سوريا & خدمات؟')
+  assert.equal(browsePath('  '),'#/browse')
+  assert.equal(browseQuery('search/%E0'),'')
+})

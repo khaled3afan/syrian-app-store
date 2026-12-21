@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateApkReview, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
@@ -49,6 +49,10 @@ export default function App() {
   const [searchFocus,setSearchFocus] = useState(false)
   const [category,setCategory] = useState('all')
   const [route,setRoute] = useState(readAppRoute)
+  const catalogStates=useRef(new Map())
+  const previousRoute=useRef(route)
+  const [returnCatalog,setReturnCatalog]=useState('browse')
+  const saveCatalogState=useCallback(value=>{catalogStates.current.set(route,value)},[route])
   const [detail,setDetail] = useState(null)
   const [detailLoading,setDetailLoading] = useState(true)
   const [detailError,setDetailError] = useState(false)
@@ -226,6 +230,12 @@ export default function App() {
 
   // Every route change should start at the top, including app-to-app navigation from related apps.
   useEffect(() => {
+    const previous=previousRoute.current
+    if(route.startsWith('app/')){
+      if(previous==='browse'||/^(browse|search|category)\//.test(previous))setReturnCatalog(previous)
+      else if(!previous.startsWith('app/'))setReturnCatalog('browse')
+    }
+    previousRoute.current=route
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [route])
 
@@ -731,6 +741,8 @@ export default function App() {
   const browseMode=route.startsWith('browse/')?route.slice(7):'all'
   const browseApps=browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
   const browseTitle=({trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||'جميع التطبيقات'
+  const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState}
+  const appBackHref='#/'+returnCatalog
   const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
     <form className="search" role="search" onSubmit={e=>{e.preventDefault();location.hash=browsePath(query).slice(1);setSearchFocus(false);setQuery('')}}>
       <Search size={22} aria-hidden="true"/><input value={query} onFocus={()=>setSearchFocus(true)} onChange={e=>{setQuery(e.target.value);setSearchFocus(true)}} placeholder="ابحث عن تطبيق أو مطور أو تصنيف..." aria-label="البحث"/>{query&&<button type="button" className="clear-search" aria-label="مسح البحث" onClick={()=>setQuery('')}>×</button>}<button type="submit">بحث</button>
@@ -739,26 +751,27 @@ export default function App() {
   </div>
 
   return <div className="shell">
+    <button className="skip-content" onClick={()=>{const main=document.querySelector("main");if(main){main.tabIndex=-1;main.focus()}}}>انتقل إلى المحتوى</button>
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
-      <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} href="#/">الرئيسية</a><a className={isBrowse?'active':''} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} href="#/developer">للمطورين</a></nav>
+      <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/">الرئيسية</a><a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} aria-current={route==='developer'?'page':undefined} href="#/developer">للمطورين</a></nav>
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
-    {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...platformProps}/>}
+    {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
-    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...platformProps} />}
+    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...catalogStateProps} {...platformProps} />}
 
     {route==='publisher'&&<PublisherPage publisherApps={publisherApps} {...platformProps} />}
 
     {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} {...platformProps} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
@@ -838,10 +851,10 @@ export default function App() {
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
-      <a className={route==='home'?'active':''} href="#/"><House size={23}/><small>الرئيسية</small></a>
-      <a className={route==='categories'||route.startsWith('category/')?'active':''} href="#/categories"><LayoutGrid size={23}/><small>التصنيفات</small></a>
-      <a className={isBrowse?'active':''} href="#/browse"><Search size={23}/><small>بحث</small></a>
-      {session?<a className={route==='admin'||route==='dashboard'?'active':''} href={isAdmin?'#/admin':'#/dashboard'}>{isAdmin?<Settings size={23}/>:<UserRound size={23}/>}<small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><UserRound size={23}/><small>حسابي</small></button>}
+      <a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/"><House size={23}/><small>الرئيسية</small></a>
+      <a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories"><LayoutGrid size={23}/><small>التصنيفات</small></a>
+      <a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse"><Search size={23}/><small>بحث</small></a>
+      {session?<a className={route==='admin'||route==='dashboard'?'active':''} aria-current={route==='admin'||route==='dashboard'?'page':undefined} href={isAdmin?'#/admin':'#/dashboard'}>{isAdmin?<Settings size={23}/>:<UserRound size={23}/>}<small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><UserRound size={23}/><small>حسابي</small></button>}
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

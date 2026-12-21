@@ -1,16 +1,17 @@
-import {useMemo,useState} from 'react'
+import {useEffect,useMemo,useState} from 'react'
 import {Search,SlidersHorizontal} from 'lucide-react'
 import {AppCard} from '../components/AppCards.jsx'
 import {filterCatalogApps,searchCatalog} from '../features/catalog.js'
 import { PlatformPreferenceSelect } from '../components/PlatformPreference.jsx'
 
-export function CatalogPage({title='جميع التطبيقات',initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true,platform='auto',device='all',onPlatformChange}) {
-  const [query,setQuery]=useState(initialQuery)
-  const [category,setCategory]=useState('all')
-  const [sort,setSort]=useState(initialSort)
-  const [limit,setLimit]=useState(24)
+export function CatalogPage({title='جميع التطبيقات',initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true,platform='auto',device='all',onPlatformChange,initialState,onStateChange}) {
+  const [query,setQuery]=useState(initialState?.query??initialQuery)
+  const [category,setCategory]=useState(initialState?.category??'all')
+  const [sort,setSort]=useState(initialState?.sort??initialSort)
+  const [limit,setLimit]=useState(initialState?.limit??24)
   const results=useMemo(()=>filterCatalogApps(apps,{query,category,platform,device,sort,counts}),[apps,query,category,platform,device,sort,counts])
-  const directory=showDirectory&&query.trim().length>=2?searchCatalog(query,[],categories,developers).filter(r=>r.type!=='app'):[]
+  useEffect(()=>{onStateChange?.({query,category,sort,limit})},[query,category,sort,limit,onStateChange])
+  const directory=showDirectory&&query.trim().length>=2?searchCatalog(query,apps,categories,developers,{includeApps:false}):[]
   const reset=()=>{setQuery('');setCategory('all');onPlatformChange('auto');setSort(initialSort);setLimit(24)}
   return <main className="inner catalog-page">
     <a className="back" href="#/">العودة للرئيسية</a>
@@ -24,7 +25,7 @@ export function CatalogPage({title='جميع التطبيقات',initialQuery=''
       </div>
     </div>
     {error&&<div className="catalog-status" role="alert">تعذر تحميل الدليل بالكامل. <button className="secondary" onClick={onRetry}>إعادة المحاولة</button></div>}
-    {directory.length>0&&<div className="directory-results"><h2>تصنيفات ومطورون</h2>{directory.map(r=><a key={r.href} href={r.href}>{r.title} <small>{r.subtitle}</small> ←</a>)}</div>}
+    {directory.length>0&&<div className="directory-results"><h2>نتائج أخرى</h2>{directory.map(r=><a key={r.href} href={r.href}>{r.title} <small>{r.subtitle}</small> ←</a>)}</div>}
     <div className="catalog-result-head"><span role="status">{loading?'جارٍ تحميل النتائج...':results.length+' تطبيق'}</span><button className="text-button" onClick={reset}><SlidersHorizontal size={16}/> إعادة ضبط</button></div>
     {loading&&!apps.length?<div className="app-grid" aria-busy="true">{Array.from({length:6},(_,i)=><div className="catalog-skeleton" key={i}/>)}</div>:<>
       <div className="app-grid">{results.slice(0,limit).map(a=><AppCard key={a.id} app={a} preference={platform} device={device}/>)}</div>

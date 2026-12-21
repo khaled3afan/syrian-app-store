@@ -1,14 +1,14 @@
 import { normalize, publicName } from './marketplaceHelpers.js'
 import { platformMatches } from './devicePlatform.js'
 
-export function searchCatalog(query, apps, categoriesView, developers) {
+export function searchCatalog(query, apps, categoriesView, developers, {includeApps=true}={}) {
     const q=normalize(query)
     if (q.length<2) return []
     const results=[]
-    apps.filter(a=>[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name].some(v=>normalize(v).includes(q))).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
+    if(includeApps)filterCatalogApps(apps,{query}).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
     categoriesView.filter(c=>normalize(c.name_ar).includes(q)).slice(0,3).forEach(c=>results.push({type:'category',title:c.name_ar,subtitle:'تصنيف',href:'#/category/'+c.slug,icon:c.icon||'▦'}))
     developers.filter(d=>normalize(publicName(d)).includes(q)).slice(0,3).forEach(d=>results.push({type:'developer',title:publicName(d),subtitle:'مطور تطبيقات',href:'#/developer-profile/'+d.id,icon:'♙'}))
-    if ('متجر تطبيقات سوريا'.includes(q) && apps.some(a=>a.listing_source==='admin')) results.push({type:'publisher',title:'متجر تطبيقات سوريا',subtitle:'الناشر · تطبيقات أضافتها الإدارة',href:'#/publisher',icon:'▦'})
+    if (normalize('متجر تطبيقات سوريا').includes(q) && apps.some(a=>a.listing_source==='admin')) results.push({type:'publisher',title:'متجر تطبيقات سوريا',subtitle:'الناشر · تطبيقات أضافتها الإدارة',href:'#/publisher',icon:'▦'})
     return results.slice(0,9)
 }
 

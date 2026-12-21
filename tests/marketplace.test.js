@@ -42,7 +42,7 @@ test('search returns app, category and developer links using Arabic normalizatio
   assert.deepEqual(results.map(r=>r.type),['app','developer'])
   assert.equal(results[0].href,'#/app/'+encodeURIComponent(app.slug))
   assert.equal(results[1].href,'#/developer-profile/d')
-  assert.equal(searchCatalog('حكومية',[app],[category],[dev])[0].href,'#/category/government')
+  assert.equal(searchCatalog('حكومية',[app],[category],[dev]).find(r=>r.type==='category').href,'#/category/government')
   assert.deepEqual(searchCatalog('أ',[app],[category],[dev]),[])
 })
 test('search result limits and publisher result are retained', () => {

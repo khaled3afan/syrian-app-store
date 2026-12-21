@@ -2,17 +2,16 @@ import {useMemo,useState} from 'react'
 import {Search,SlidersHorizontal} from 'lucide-react'
 import {AppCard} from '../components/AppCards.jsx'
 import {filterCatalogApps,searchCatalog} from '../features/catalog.js'
-import {platformNames} from '../features/marketplaceHelpers.js'
+import { PlatformPreferenceSelect } from '../components/PlatformPreference.jsx'
 
-export function CatalogPage({title='جميع التطبيقات',initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true}) {
+export function CatalogPage({title='جميع التطبيقات',initialQuery='',initialSort='relevance',apps,categories,developers=[],counts={},loading,error,onRetry,showDirectory=true,platform='auto',device='all',onPlatformChange}) {
   const [query,setQuery]=useState(initialQuery)
   const [category,setCategory]=useState('all')
-  const [platform,setPlatform]=useState('all')
   const [sort,setSort]=useState(initialSort)
   const [limit,setLimit]=useState(24)
-  const results=useMemo(()=>filterCatalogApps(apps,{query,category,platform,sort,counts}),[apps,query,category,platform,sort,counts])
+  const results=useMemo(()=>filterCatalogApps(apps,{query,category,platform,device,sort,counts}),[apps,query,category,platform,device,sort,counts])
   const directory=showDirectory&&query.trim().length>=2?searchCatalog(query,[],categories,developers).filter(r=>r.type!=='app'):[]
-  const reset=()=>{setQuery('');setCategory('all');setPlatform('all');setSort(initialSort);setLimit(24)}
+  const reset=()=>{setQuery('');setCategory('all');onPlatformChange('auto');setSort(initialSort);setLimit(24)}
   return <main className="inner catalog-page">
     <a className="back" href="#/">العودة للرئيسية</a>
     <div className="page-title"><h1>{title}</h1><p>ابحث عن التطبيقات والخدمات حسب المجال والمنصة.</p></div>
@@ -20,7 +19,7 @@ export function CatalogPage({title='جميع التطبيقات',initialQuery=''
       <label className="catalog-search"><Search size={20} aria-hidden="true"/><input type="search" value={query} placeholder="اسم التطبيق أو الخدمة..." aria-label="بحث في التطبيقات" onChange={e=>{setQuery(e.target.value);setLimit(24)}}/></label>
       <div className="catalog-filters">
         <label><span>التصنيف</span><select value={category} onChange={e=>{setCategory(e.target.value);setLimit(24)}}><option value="all">كل التصنيفات</option>{categories.map(c=><option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select></label>
-        <label><span>المنصة</span><select value={platform} onChange={e=>{setPlatform(e.target.value);setLimit(24)}}><option value="all">كل المنصات</option>{Object.entries(platformNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+        <PlatformPreferenceSelect preference={platform} device={device} onChange={value=>{onPlatformChange(value);setLimit(24)}} />
         <label><span>الترتيب</span><select value={sort} onChange={e=>{setSort(e.target.value);setLimit(24)}}><option value="relevance">الأكثر صلة</option><option value="new">الأحدث</option><option value="name">حسب الاسم</option><option value="popular">نقرات التنزيل</option></select></label>
       </div>
     </div>
@@ -28,8 +27,8 @@ export function CatalogPage({title='جميع التطبيقات',initialQuery=''
     {directory.length>0&&<div className="directory-results"><h2>تصنيفات ومطورون</h2>{directory.map(r=><a key={r.href} href={r.href}>{r.title} <small>{r.subtitle}</small> ←</a>)}</div>}
     <div className="catalog-result-head"><span role="status">{loading?'جارٍ تحميل النتائج...':results.length+' تطبيق'}</span><button className="text-button" onClick={reset}><SlidersHorizontal size={16}/> إعادة ضبط</button></div>
     {loading&&!apps.length?<div className="app-grid" aria-busy="true">{Array.from({length:6},(_,i)=><div className="catalog-skeleton" key={i}/>)}</div>:<>
-      <div className="app-grid">{results.slice(0,limit).map(a=><AppCard key={a.id} app={a}/>)}</div>
-      {!results.length&&!loading&&!error&&<div className="empty"><b>لا توجد تطبيقات مطابقة</b><p>جرّب عبارة أخرى أو غيّر الفلاتر.</p><button className="secondary" onClick={reset}>إعادة ضبط البحث</button></div>}
+      <div className="app-grid">{results.slice(0,limit).map(a=><AppCard key={a.id} app={a} preference={platform} device={device}/>)}</div>
+      {!results.length&&!loading&&!error&&<div className="empty"><b>لا توجد تطبيقات مطابقة</b><p>جرّب عبارة أخرى أو غيّر الفلاتر.</p>{platform!=='all'&&<button className="secondary" onClick={()=>onPlatformChange('all')}>عرض جميع المنصات</button>}<button className="secondary" onClick={reset}>إعادة ضبط البحث</button></div>}
       {results.length>limit&&<button className="secondary load-more" onClick={()=>setLimit(n=>n+24)}>عرض المزيد ({results.length-limit})</button>}
     </>}
   </main>

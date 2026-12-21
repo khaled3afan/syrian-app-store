@@ -10,11 +10,16 @@ import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage, CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { CatalogPage } from './pages/CatalogPage.jsx'
 import { Search, House, LayoutGrid, UserRound, Settings } from 'lucide-react'
-import { searchCatalog, buildHomeSections, browseQuery, browsePath } from './features/catalog.js'
+import { detectDevicePlatform, readPlatformPreference, savePlatformPreference, normalizePlatformPreference, platformMatches } from './features/devicePlatform.js'
+import { searchCatalog, buildHomeSections, browseQuery, browsePath, appPlatforms } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
 
 export default function App() {
   const [apps,setApps] = useState([])
+  const [devicePlatform] = useState(()=>detectDevicePlatform())
+  const [platformPreference,setPlatformPreference] = useState(()=>readPlatformPreference())
+  const changePlatformPreference=value=>{const next=normalizePlatformPreference(value);setPlatformPreference(next);savePlatformPreference(next)}
+  const platformProps={platform:platformPreference,device:devicePlatform,onPlatformChange:changePlatformPreference}
   const [categories,setCategories] = useState([])
   const [developers,setDevelopers] = useState([])
   const [promotions,setPromotions] = useState([])
@@ -271,7 +276,8 @@ export default function App() {
   },[route])
 
   const eventCounts = useMemo(() => downloadEvents.reduce((acc,event)=>{acc[event.app_id]=(acc[event.app_id]||0)+1;return acc},{}),[downloadEvents])
-  const searchResults = useMemo(() => searchCatalog(query, apps, categoriesView, developers),[query,apps,categoriesView,developers])
+  const visibleApps = useMemo(()=>apps.filter(a=>platformMatches(appPlatforms(a),platformPreference,devicePlatform)),[apps,platformPreference,devicePlatform])
+  const searchResults = useMemo(() => searchCatalog(query, visibleApps, categoriesView, developers),[query,visibleApps,categoriesView,developers])
 
   const popularApps = useMemo(()=>downloadEvents.length?[...apps].sort((a,b)=>(eventCounts[b.id]||0)-(eventCounts[a.id]||0)).filter(a=>(eventCounts[a.id]||0)>0):[],[apps,eventCounts,downloadEvents])
   const newApps = useMemo(()=>[...apps].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)),[apps])
@@ -284,7 +290,7 @@ export default function App() {
     const ids=promotions.filter(p=>p.placement==='promoted').sort((a,b)=>a.sort_order-b.sort_order).map(p=>p.app_id)
     return ids.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
   },[promotions,apps])
-  const homeSections = useMemo(() => buildHomeSections(apps, categoriesView, popularApps, newApps, trendingApps),[apps,categoriesView,popularApps,newApps,promotedApps,trendingApps])
+  const homeSections = useMemo(() => {const visible=new Set(visibleApps.map(a=>a.id));return buildHomeSections(visibleApps,categoriesView,popularApps.filter(a=>visible.has(a.id)),newApps.filter(a=>visible.has(a.id)),trendingApps.filter(a=>visible.has(a.id)))},[visibleApps,categoriesView,popularApps,newApps,trendingApps])
 
   async function signIn(e) {
     e.preventDefault(); setMessage('')
@@ -718,8 +724,8 @@ export default function App() {
   const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory||a.categories?.some(c=>c.slug===selectedCategory))
   const developerApps=route.startsWith('developer-profile/')&&publicDeveloper?apps.filter(a=>a.developer_id===publicDeveloper.id):[]
   const publisherApps=apps.filter(a=>a.listing_source==='admin')
-  const relatedApps=detail?apps.filter(a=>a.id!==detail.id&&a.category_id===detail.category_id).slice(0,4):[]
-  const detailPromoted=detail?apps.filter(a=>a.id!==detail.id&&promotions.some(p=>p.placement==='promoted'&&p.app_id===a.id)).slice(0,4):[]
+  const relatedApps=detail?visibleApps.filter(a=>a.id!==detail.id&&a.category_id===detail.category_id).slice(0,4):[]
+  const detailPromoted=detail?visibleApps.filter(a=>a.id!==detail.id&&promotions.some(p=>p.placement==='promoted'&&p.app_id===a.id)).slice(0,4):[]
 
   const isBrowse=route==='browse'||route.startsWith('browse/')||route.startsWith('search/')
   const browseMode=route.startsWith('browse/')?route.slice(7):'all'
@@ -739,20 +745,20 @@ export default function App() {
       {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
-    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={apps} onRetry={refreshCatalog} />}
+    {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeSections={homeSections} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
-    {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog}/>}
+    {isBrowse&&<CatalogPage key={route} title={browseTitle} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...platformProps}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
-    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} />}
+    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...platformProps} />}
 
-    {route==='publisher'&&<PublisherPage publisherApps={publisherApps} />}
+    {route==='publisher'&&<PublisherPage publisherApps={publisherApps} {...platformProps} />}
 
-    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} />}
+    {route.startsWith('developer-profile/')&&<DeveloperProfilePage publicDeveloper={publicDeveloper} developerApps={developerApps} loading={developerPageLoading} {...platformProps} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>

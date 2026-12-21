@@ -1,4 +1,5 @@
 import { normalize, publicName } from './marketplaceHelpers.js'
+import { platformMatches } from './devicePlatform.js'
 
 export function searchCatalog(query, apps, categoriesView, developers) {
     const q=normalize(query)
@@ -26,12 +27,12 @@ export function buildHomeSections(apps, categoriesView, popularApps, newApps, tr
 }
 
 // Search each word across the public catalog; prioritize a close name match.
-export function filterCatalogApps(apps, {query='',category='all',platform='all',sort='relevance',counts={}} = {}) {
+export function filterCatalogApps(apps, {query='',category='all',platform='all',device='all',sort='relevance',counts={}} = {}) {
     const q=normalize(query), words=q.split(/\s+/).filter(Boolean)
     const matches=(field,word)=>field.includes(word)||(word.startsWith('ال')&&word.length>=5&&field.includes(word.slice(2)))
     const ranked=apps.filter(a=>{
         if(category!=='all' && a.category?.slug!==category && !a.categories?.some(c=>c.slug===category))return false
-        if(platform!=='all' && !appPlatforms(a).includes(platform))return false
+        if(!platformMatches(appPlatforms(a),platform,device))return false
         const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar)].map(normalize)
         return words.every(word=>fields.some(f=>matches(f,word)))
     }).map((app,index)=>{

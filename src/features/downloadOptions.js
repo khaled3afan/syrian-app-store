@@ -25,7 +25,7 @@ export function buildDownloadOptions(app){
     const hosted=s.source_type==='hosted_file'&&s.storage_path&&s.platform==='android'
     const url=safeExternalUrl(s.external_url)
     if(!hosted&&!url)continue
-    add(s.platform,{kind:hosted?'apk':'external',url:hosted?null:url,source:s,label:s.label||(hosted?'ملف APK':'رابط تنزيل خارجي'),version:s.version_name})
+    add(s.platform,{kind:hosted?'apk':'external',url:hosted?null:url,source:s,label:s.label||(hosted?'تحميل ملف APK مباشر':s.platform==='android'?'تنزيل APK (رابط خارجي)':'رابط تنزيل خارجي'),version:s.version_name})
   }
   return [...groups.values()]
 }

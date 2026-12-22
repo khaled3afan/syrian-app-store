@@ -4,6 +4,8 @@ import { supabase, isSupabaseConfigured } from './lib/supabase'
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
 import { mergeMediaDraft, splitImageLinks, supportedStoreUrl } from './features/mediaImport.js'
 import { getDownloadClientToken } from './features/downloadSafety.js'
+import { uploadApk, apkExists, isR2Path, r2DownloadUrl } from './features/apkStorage.js'
+import { ApkStorageUsage } from './components/ApkStorageUsage.jsx'
 import { InformationPage } from './pages/InformationPage.jsx'
 import { HomePage } from './pages/HomePage.jsx'
 import { HomeSettingsEditor } from './components/HomeSettingsEditor.jsx'
@@ -439,9 +441,9 @@ export default function App() {
     const sources=[]
     if(form.apk_url.trim()) sources.push({app_id:created.id,platform:'android',source_type:'external_file',external_url:form.apk_url.trim(),version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     if(form.apk_file){
-      const path=session.user.id+'/'+created.id+'/'+form.apk_file.name.replace(/[^a-zA-Z0-9._-]/g,'_').replace(/\.apk$/i,'.apk')
-      const {error:uploadError}=await supabase.storage.from('app-files').upload(path,form.apk_file,{upsert:false,contentType:form.apk_file.type||'application/vnd.android.package-archive'})
-      if(uploadError){setMessage('تم حفظ التطبيق وروابط المنصات، لكن فشل رفع ملف APK. أعد رفعه من إدارة التطبيق الموجود ← ملفات ومصادر التنزيل: '+uploadError.message);return}
+      let path
+      try{path=await uploadApk(supabase,created.id,form.apk_file)}
+      catch(error){setMessage('تم حفظ التطبيق، لكن تعذر رفع APK. أعد رفعه من مصادر التنزيل: '+error.message);return}
       sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     }
     if(sources.length){
@@ -468,10 +470,10 @@ export default function App() {
     if(versionDraft.file&&versionDraft.external_url.trim()){setMessage('اختر مصدراً واحداً للإصدار.');return}
     let source={}
     if(versionDraft.file){
-      const path=session.user.id+'/'+app.id+'/'+Date.now()+'-'+versionDraft.file.name.replace(/[^a-zA-Z0-9._-]/g,'_').replace(/\.apk$/i,'.apk')
-      const {error}=await supabase.storage.from('app-files').upload(path,versionDraft.file,{upsert:false,contentType:versionDraft.file.type||'application/vnd.android.package-archive'})
+      let path
+      try{path=await uploadApk(supabase,app.id,versionDraft.file)}
+      catch(error){if(activeUserId.current===owner)setMessage(error.message);return}
       if(activeUserId.current!==owner)return
-      if(error){setMessage(error.message);return}
       source={source_type:'hosted_file',storage_path:path}
     }else source={source_type:'external_file',external_url:versionDraft.external_url.trim()}
     if(activeUserId.current!==owner)return
@@ -600,8 +602,7 @@ export default function App() {
     const patch={status,published_at:status==='published'?new Date().toISOString():null}
     if(status==='published'&&source.source_type==='hosted_file'){
       if(!source.storage_path){setMessage('مسار الملف غير متاح.');return false}
-      const {data,error}=await boundedRequest(()=>supabase.storage.from('app-files').createSignedUrl(source.storage_path,60))
-      if(error||!data?.signedUrl){setMessage('تعذر الوصول إلى الملف المرفوع. لم يتم النشر.');return false}
+      try{if(!await apkExists(supabase,source.storage_path))throw Error()}catch{setMessage('تعذر الوصول إلى الملف المرفوع. لم يتم النشر.');return false}
       // Direct approval does not attest to any file, signer or malware review.
       Object.assign(patch,{reviewed_sha256:null,reviewed_signature_sha256:null,review_note:null,reviewed_at:null})
     }
@@ -793,7 +794,10 @@ export default function App() {
     downloadLock.current=true;setMessage('')
     try{
     let url=source?.external_url||explicitUrl||null
-    if(source?.storage_path){
+    if(isR2Path(source?.storage_path)){
+      url=r2DownloadUrl(source.id)
+      window.open(url,'_blank','noopener,noreferrer')
+    }else if(source?.storage_path){
       const popup=window.open('about:blank','_blank')
       if(popup) popup.opener=null
       const {data,error}=await boundedRequest(()=>supabase.storage.from('app-files').createSignedUrl(source.storage_path,3600,{download:true}))
@@ -929,6 +933,7 @@ export default function App() {
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a><button className="secondary" onClick={()=>{refreshCatalog();refreshAdmin()}}>تحديث البيانات ↻</button></div>
       {adminLoadError&&<p className="message admin-load-warning">تعذر تحميل بعض أقسام الإدارة: {adminLoadError}</p>}
       <nav className="admin-tabs" aria-label="أقسام لوحة الإدارة">{[['overview','نظرة عامة'],['home','إدارة الرئيسية'],['applications','التطبيقات'],['users','المستخدمون'],['developers','المطورون'],['categories','التصنيفات'],['requests','الطلبات والمراجعات'],['reports','البلاغات'],['promotions','الترويج'],['tags','الوسوم']].map(([key,label])=><button type="button" key={key} className={adminTab===key?'active':''} onClick={()=>setAdminTab(key)}>{label}</button>)}</nav>
+      <ApkStorageUsage client={supabase}/>
       <div className="admin-overview-grid admin-tab-panel" data-admin-section="overview">
         <button type="button" onClick={()=>setAdminTab("applications")}><b>{adminData.allApps.length}</b><small>كل التطبيقات</small></button>
         <button type="button" onClick={()=>setAdminTab("requests")}><b>{adminData.apps.length+adminData.developers.length+adminData.sources.length+adminData.versions.length+adminData.changes.length+adminData.transfers.length}</b><small>طلبات بانتظار القرار</small></button>

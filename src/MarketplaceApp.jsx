@@ -5,14 +5,16 @@ import { defaults, platformNames, blankForm, slug, normalize, publicName, readAp
 import { mergeMediaDraft, splitImageLinks, supportedStoreUrl } from './features/mediaImport.js'
 import { getDownloadClientToken, sha256ApkBlob } from './features/downloadSafety.js'
 import { InformationPage } from './pages/InformationPage.jsx'
-import { AppCard } from './components/AppCards.jsx'
 import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage } from './pages/HomePage.jsx'
 import { HomeSettingsEditor } from './components/HomeSettingsEditor.jsx'
 import { buildHomeLayout, isWebOnly, collectionApps, customSectionApps, normalizeHomeSettings } from './features/homeLayout.js'
 import { CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { CatalogPage } from './pages/CatalogPage.jsx'
-import { Search, House, LayoutGrid, UserRound, Settings } from 'lucide-react'
+import { AccountPage } from './pages/AccountPage.jsx'
+import { FavoritesPage } from './pages/FavoritesPage.jsx'
+import { useFavorites } from './hooks/useFavorites.js'
+import { Search, House, LayoutGrid, UserRound, Heart } from 'lucide-react'
 import { detectDevicePlatform, readPlatformPreference, savePlatformPreference, normalizePlatformPreference, platformMatches } from './features/devicePlatform.js'
 import { searchCatalog, browseQuery, browsePath, appPlatforms } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
@@ -83,7 +85,9 @@ export default function App() {
   const [recoveryPassword,setRecoveryPassword] = useState('')
   const [recoveryBusy,setRecoveryBusy] = useState(false)
   const [recoveryMode,setRecoveryMode] = useState(false)
-  const [favorites,setFavorites] = useState([])
+  const favoriteState=useFavorites(supabase,session?.user?.id||null)
+  const favorites=favoriteState.ids
+  const activeUserId=useRef(null)
   const [profileName,setProfileName] = useState('')
   const [profileSaving,setProfileSaving] = useState(false)
   const authEventVersion = useRef(0)
@@ -94,20 +98,20 @@ export default function App() {
 
   async function loadProfile(user) {
     if (!user || !supabase) {
-      setProfile(null); setProfileName(''); setDeveloper(null); setMyApps([]); setFavorites([])
+      setProfile(null); setProfileName(''); setDeveloper(null); setMyApps([])
       return
     }
-    const [p,d,f] = await Promise.all([
+    const version=authEventVersion.current
+    const [p,d] = await Promise.all([
       supabase.from('profiles').select('id,full_name,role').eq('id',user.id).maybeSingle(),
-      supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle(),
-      supabase.from('favorites').select('app_id').eq('user_id',user.id)
+      supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle()
     ])
+    if(activeUserId.current!==user.id||authEventVersion.current!==version)return
     if (p.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل صلاحيات الحساب: '+p.error.message)
     if (d.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل بيانات المطور: '+d.error.message)
     setProfile(p.data || null)
     setProfileName(p.data?.full_name || user.user_metadata?.full_name || '')
     setDeveloper(d.data || null)
-    setFavorites((f.data || []).map(x=>x.app_id))
   }
 
   async function refreshCatalog() {
@@ -156,8 +160,15 @@ export default function App() {
     // auth event stream instead of racing getSession() against the listener.
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,next) => {
       if (!active) return
-      const version = ++authEventVersion.current
+      const nextId=next?.user?.id||null
+      const changed=activeUserId.current!==nextId
+      activeUserId.current=nextId
       setSession(next || null)
+      // Token refresh and repeated SIGNED_IN events for the same identity
+      // must not erase the account form or reload saved items.
+      if(nextId&&!changed&&['TOKEN_REFRESHED','SIGNED_IN'].includes(event))return
+      const version = ++authEventVersion.current
+      if(changed){setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([])}
 
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true)
@@ -175,7 +186,6 @@ export default function App() {
         setProfileName('')
         setDeveloper(null)
         setMyApps([])
-        setFavorites([])
         setAuthReady(true)
         return
       }
@@ -211,10 +221,6 @@ export default function App() {
       redirectHome(session ? 'هذا القسم مخصص لحسابات الإدارة فقط.' : 'سجّل الدخول أولاً للوصول إلى لوحة الإدارة.')
       return
     }
-    if (route === 'dashboard' && !session) {
-      redirectHome('سجّل الدخول أولاً للوصول إلى حسابك.')
-      return
-    }
     if (route === 'reset-password' && !recoveryMode) {
       redirectHome('لا توجد عملية استعادة كلمة مرور نشطة. يمكنك طلب رابط جديد من تسجيل الدخول.')
     }
@@ -241,7 +247,7 @@ export default function App() {
   useEffect(() => {
     const previous=previousRoute.current
     if(route.startsWith('app/')){
-      if(['browse','publisher'].includes(previous)||/^(browse|search|category|developer-profile)\//.test(previous))setReturnCatalog(previous)
+      if(['browse','publisher','favorites'].includes(previous)||/^(browse|search|category|developer-profile)\//.test(previous))setReturnCatalog(previous)
       else if(!previous.startsWith('app/'))setReturnCatalog('browse')
     }
     previousRoute.current=route
@@ -249,12 +255,14 @@ export default function App() {
   }, [route])
 
   useEffect(() => {
+    let active=true
     async function loadMyApps() {
       if (!developer || !session || !supabase) { setMyApps([]); return }
       const {data} = await supabase.from('apps').select('*,category:categories(name_ar,slug),app_platforms(*),app_download_sources(*)').eq('developer_id',developer.id).order('created_at',{ascending:false})
-      setMyApps(data || [])
+      if(active)setMyApps(data || [])
     }
     loadMyApps()
+    return ()=>{active=false}
   }, [developer,session,route])
 
   useEffect(() => {
@@ -344,7 +352,7 @@ export default function App() {
   }
   async function updatePassword(e) {
     e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} if(recoveryPassword.length<8){setMessage('يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.');return} setRecoveryBusy(true)
-    try { const {data:{session:activeSession},error:sessionError}=await supabase.auth.getSession(); if(sessionError){setMessage('تعذر التحقق من جلسة الاستعادة: '+sessionError.message);return} if(!activeSession){setMessage('رابط استعادة كلمة المرور غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً من خيار «نسيت كلمة المرور؟».');return} const {data,error}=await supabase.auth.updateUser({password:recoveryPassword}); if(error){setMessage('تعذر تحديث كلمة المرور: '+error.message);return} if(!data?.user){setMessage('لم يتم تأكيد تحديث كلمة المرور. أعد فتح رابط الاستعادة الذي وصلك بالبريد.');return} setMessage('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.'); setRecoveryPassword(''); setAuthMode('login'); setRecoveryMode(false); sessionStorage.removeItem('syrian-app-store-recovery'); await supabase.auth.signOut(); setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('auth');history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+'#/');setLoginOpen(true) }
+    try { const {data:{session:activeSession},error:sessionError}=await supabase.auth.getSession(); if(sessionError){setMessage('تعذر التحقق من جلسة الاستعادة: '+sessionError.message);return} if(!activeSession){setMessage('رابط استعادة كلمة المرور غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً من خيار «نسيت كلمة المرور؟».');return} const {data,error}=await supabase.auth.updateUser({password:recoveryPassword}); if(error){setMessage('تعذر تحديث كلمة المرور: '+error.message);return} if(!data?.user){setMessage('لم يتم تأكيد تحديث كلمة المرور. أعد فتح رابط الاستعادة الذي وصلك بالبريد.');return} setMessage('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.'); setRecoveryPassword(''); setAuthMode('login'); setRecoveryMode(false); sessionStorage.removeItem('syrian-app-store-recovery'); await supabase.auth.signOut(); setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setRoute('home');const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('auth');history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+'#/');setLoginOpen(true) }
     catch(error){setMessage('حدث خطأ أثناء تحديث كلمة المرور: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
 
@@ -708,15 +716,10 @@ export default function App() {
     if(!error)refreshCatalog()
   }
 
+  function requestLogin(){setMessage('');setAuthMode('login');setLoginOpen(true)}
   async function toggleFavorite(appId) {
-    if(!session){setLoginOpen(true);return}
-    if(favorites.includes(appId)){
-      const {error}=await supabase.from('favorites').delete().eq('user_id',session.user.id).eq('app_id',appId)
-      if(!error)setFavorites(old=>old.filter(id=>id!==appId))
-    }else{
-      const {error}=await supabase.from('favorites').insert({user_id:session.user.id,app_id:appId})
-      if(!error)setFavorites(old=>[...old,appId])
-    }
+    if(!session){requestLogin();return}
+    await favoriteState.toggle(appId)
   }
   async function reportApp(appId,reason,details) {
     if(!session){setAuthMode('login');setLoginOpen(true);return false}
@@ -750,8 +753,20 @@ export default function App() {
     refreshCatalog()
   }
 
-  async function saveProfile(e){e.preventDefault();if(!session?.user||!supabase)return;const name=profileName.trim();if(!name){setMessage('يرجى إدخال الاسم.');return}setProfileSaving(true);setMessage('');const {error}=await supabase.from('profiles').update({full_name:name,updated_at:new Date().toISOString()}).eq('id',session.user.id);if(error)setMessage('تعذر حفظ بيانات الحساب: '+error.message);else{setProfile(old=>({...old,full_name:name}));setMessage('تم حفظ بيانات الحساب.')}setProfileSaving(false)}
-  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();if(error){setMessage('تعذر تسجيل الخروج: '+error.message);return}setSession(null);setProfile(null);setDeveloper(null);setMyApps([]);setFavorites([]);setRoute('home');location.hash='/'}
+  async function saveProfile(e){
+    e.preventDefault();if(!session?.user||!supabase||profileSaving)return
+    const id=session.user.id,version=authEventVersion.current,name=profileName.trim()
+    if(!name||name.length>100){setMessage('يرجى إدخال اسم من 1 إلى 100 حرف.');return}
+    setProfileSaving(true);setMessage('')
+    try{
+      const {data,error}=await supabase.from('profiles').update({full_name:name,updated_at:new Date().toISOString()}).eq('id',id).select('id,full_name,role').maybeSingle()
+      if(activeUserId.current!==id||authEventVersion.current!==version)return
+      if(error||!data)throw Error('save')
+      setProfile(data);setProfileName(data.full_name);setMessage('تم حفظ بيانات الحساب.')
+    }catch{if(activeUserId.current===id&&authEventVersion.current===version)setMessage('تعذر حفظ بيانات الحساب. حاول مجدداً.')}
+    finally{if(activeUserId.current===id&&authEventVersion.current===version)setProfileSaving(false)}
+  }
+  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();if(error){setMessage('تعذر تسجيل الخروج: '+error.message);return}activeUserId.current=null;authEventVersion.current++;setSession(null);setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMessage('');setRoute('home');location.hash='/'}
   const selectedCategory=route.startsWith('category/')?route.slice('category/'.length):category
   const categoryApps=apps.filter(a=>a.category?.slug===selectedCategory||a.categories?.some(c=>c.slug===selectedCategory))
   const developerApps=route.startsWith('developer-profile/')&&publicDeveloper?apps.filter(a=>a.developer_id===publicDeveloper.id):[]
@@ -767,7 +782,7 @@ export default function App() {
   const selectedCollection=browseMode.startsWith('collection/')?normalizeHomeSettings(homeSettings).collections.find(c=>c.id===browseMode.slice(11)):null
   const browseApps=customBrowse?customSectionApps(selectedSection,apps,categoriesView,{trending:trendingApps,promoted:promotedApps,popular:popularApps,newest:newApps}):webOnly?apps.filter(isWebOnly):browseMode.startsWith('collection/')?collectionApps(selectedCollection,apps,categoriesView):browseMode==='recommended'?Array.from(new Map([...promotedApps,...trendingApps].map(a=>[a.id,a])).values()):browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
   const browseTitle=selectedSection?.title||selectedCollection?.title||({ 'web-only':'خدمات الويب فقط',recommended:'تطبيقات تستحق التجربة',trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||(customBrowse?'القسم غير متاح':browseMode.startsWith('collection/')?'المجموعة غير متاحة':'جميع التطبيقات')
-  const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState}
+  const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState,favoriteState,signedIn:!!session,onToggleFavorite:toggleFavorite}
   const appBackHref='#/'+returnCatalog
   const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
     <form className="search" role="search" onSubmit={e=>{e.preventDefault();location.hash=browsePath(query).slice(1);setSearchFocus(false);setQuery('')}}>
@@ -781,7 +796,7 @@ export default function App() {
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
       <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/">الرئيسية</a><a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} aria-current={route==='developer'?'page':undefined} href="#/developer">للمطورين</a></nav>
-      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/dashboard">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
+      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/favorites">المفضلة</a><a href="#/account">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
@@ -797,7 +812,7 @@ export default function App() {
 
     {route.startsWith('developer-profile/')&&<DeveloperProfilePage key={route} publicDeveloper={publicDeveloper} developerApps={developerApps} profileLoading={developerPageLoading} profileError={developerPageError} onRetryProfile={()=>setDeveloperPageRetry(n=>n+1)} categories={categoriesView} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} favoriteState={favoriteState} signedIn={!!session} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
@@ -824,7 +839,9 @@ export default function App() {
       <button className="primary">{isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
-    {route==='dashboard'&&<main className="inner">{!authReady?<div className="panel">جارٍ التحقق من جلسة الدخول...</div>:!session?<section className="panel access-panel"><h1>تسجيل الدخول مطلوب</h1><p>سجّل الدخول لعرض بيانات حسابك.</p><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button></section>:<><div className="page-title"><small>حسابي</small><h1>{developer?'لوحة المطور':'الحساب الشخصي'}</h1><p>{developer?'تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.':'إدارة بياناتك الشخصية في متجر تطبيقات سوريا.'}</p></div>{!developer?<><div className="page-title"><small>الحساب الشخصي</small><h1>حسابي</h1><p>إدارة بياناتك الشخصية في متجر تطبيقات سوريا.</p></div><section className="panel form"><b>بيانات الحساب</b><form className="form" onSubmit={saveProfile}><label>الاسم الظاهر<input required value={profileName} onChange={e=>setProfileName(e.target.value)}/></label><label>البريد الإلكتروني<input type="email" value={session.user.email||''} disabled readOnly/></label><button className="primary" disabled={profileSaving}>{profileSaving?'جارٍ الحفظ...':'حفظ التعديلات'}</button></form></section><section className="panel"><b>هل أنت مطور تطبيقات؟</b><p>حسابك حالياً مستخدم عادي. لا يتم إنشاء حساب مطور إلا عندما تطلب ذلك بنفسك.</p><a className="primary" href="#/developer">طلب اعتماد مطور</a></section><section className="panel"><b>أمان الحساب</b><button className="secondary" onClick={()=>{setAuthMode('reset');setLoginOpen(true)}}>تغيير كلمة المرور</button></section><section className="panel"><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:!isApprovedDeveloper?<><div className="page-title"><small>حالة طلب المطور</small><h1>حساب المطور</h1><p>طلب اعتمادك لم يصبح معتمداً بعد.</p></div><section className="panel"><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a><button className="reject" onClick={signOut}>تسجيل الخروج</button></section></>:<>
+    {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} message={message}/>}
+    {route==='favorites'&&<FavoritesPage key={session?.user?.id||'guest'} authReady={authReady} session={session} favorites={favoriteState} apps={apps} catalogLoading={loading} catalogError={catalogError} onRetryCatalog={refreshCatalog} onLogin={requestLogin} device={devicePlatform}/>}
+    {route==='dashboard'&&session&&developer&&<main className="inner">{!authReady?<div className="panel" role="status">جارٍ تحميل الحساب...</div>:<><div className="page-title"><h1>لوحة المطور</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p><a className="back" href="#/account">← الحساب الشخصي</a></div>{!isApprovedDeveloper?<section className="panel"><p>حساب المطور غير معتمد حالياً.</p><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a></section>:<>
       <div className="stats-grid"><div><b>{myApps.length}</b><small>إجمالي التطبيقات</small></div><div><b>{myApps.filter(a=>a.status==='published').length}</b><small>منشورة</small></div><div><b>{myApps.filter(a=>a.status==='pending').length}</b><small>قيد المراجعة</small></div></div>
       <div className="dashboard-actions"><a className="primary" href="#/submit">إضافة تطبيق جديد</a></div>
       {myApps.map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div><a className="secondary" href={'#/app/'+app.slug}>عرض التطبيق</a></div>
@@ -874,14 +891,15 @@ export default function App() {
         {message&&<p className="message">{message}</p>}
       </form></>}
     </main>}
-    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','admin','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
+    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','account','favorites','admin','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
     <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
       <a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/"><House size={23}/><small>الرئيسية</small></a>
       <a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories"><LayoutGrid size={23}/><small>التصنيفات</small></a>
       <a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse"><Search size={23}/><small>بحث</small></a>
-      {session?<a className={route==='admin'||route==='dashboard'?'active':''} aria-current={route==='admin'||route==='dashboard'?'page':undefined} href={isAdmin?'#/admin':'#/dashboard'}>{isAdmin?<Settings size={23}/>:<UserRound size={23}/>}<small>{isAdmin?'الإدارة':'حسابي'}</small></a>:<button onClick={()=>{setAuthMode('login');setLoginOpen(true)}}><UserRound size={23}/><small>حسابي</small></button>}
+      <a className={route==='favorites'?'active':''} aria-current={route==='favorites'?'page':undefined} href="#/favorites"><Heart size={23}/><small>المفضلة</small></a>
+      <a className={['account','admin','dashboard'].includes(route)?'active':''} aria-current={route==='account'?'page':undefined} href="#/account"><UserRound size={23}/><small>حسابي</small></a>
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

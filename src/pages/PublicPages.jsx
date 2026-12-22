@@ -51,7 +51,7 @@ export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,
       <div className="description"><h3>{webOnly?'حول الموقع':'حول التطبيق'}</h3><p>{detail.description}</p></div>
       <div className="app-resource-links">{!webOnly&&safeExternalUrl(detail.website_url)&&<a className="secondary official-site" href={safeExternalUrl(detail.website_url)} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>}{safeExternalUrl(detail.privacy_policy_url)&&<a className="secondary" href={safeExternalUrl(detail.privacy_policy_url)} target="_blank" rel="noreferrer">سياسة الخصوصية ↗</a>}</div>
       {message&&<p className="message" role="status">{message}</p>}
-      <div className="notice">{webOnly?'أنت تنتقل إلى موقع خارجي. تحقق من عنوان الموقع قبل إدخال بياناتك الشخصية.':'يتم توجيهك إلى روابط التنزيل التي أضيفت وراجعتها إدارة المتجر. تحقق دائماً من اسم الناشر داخل المتجر الرسمي.'}</div>
+      <div className="notice">{webOnly?'أنت تنتقل إلى موقع خارجي. تحقق من عنوان الموقع قبل إدخال بياناتك الشخصية.':'مصادر التنزيل منشورة بموافقة الإدارة؛ لا يعني النشر أن الملف مفحوص أو آمن. تحقق من الناشر والمصدر الرسمي قبل التثبيت.'}</div>
     </article>
     {relatedApps.length>0&&<AppSection title={webOnly?'خدمات وتطبيقات مشابهة':'تطبيقات مشابهة'} subtitle="من التصنيف نفسه" items={relatedApps} preference={platform} device={device}/>}
     {detailPromoted.length>0&&<AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={detailPromoted} preference={platform} device={device}/>}

@@ -929,3 +929,29 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .website-card{border-inline-start:3px solid #8bc8c1}
 .card-platforms .web-card-label{display:inline-flex;align-items:center;gap:4px;color:#126c69;background:#e4f3f1}
 @media(max-width:580px){.website-access-body{padding:16px 13px 10px}.website-access-copy h2{font-size:18px}.website-visit.primary{width:100%}.website-browser-bar{padding:10px 12px}}
+
+/* Shared home layouts and admin layout picker. */
+.home-custom-list{display:grid;grid-template-columns:1fr;gap:9px}
+.home-custom-list .app-card{min-height:76px}
+.home-editor-section{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.home-editor-section .home-editor-row{border-radius:0}
+.home-section-fields{display:grid;gap:10px;padding:12px}
+.home-section-fields .form-row>label{min-width:0}
+.home-section-fields label{min-width:0}
+.home-add-section{align-self:start;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.home-app-picker{display:grid;gap:7px}
+.home-app-picker-list{border:1px solid var(--line);border-radius:10px;max-height:210px;overflow:auto;display:grid;gap:3px;padding:7px}
+.home-app-picker-list label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:6px 4px}
+.home-app-picker-list input[type=checkbox]{width:20px;height:20px;flex:none}
+.home-layout-preview{display:grid;gap:4px;max-width:220px;background:#eef5ef;border:1px solid #deeadf;border-radius:8px;padding:8px;margin-top:6px;min-height:55px}
+.home-layout-preview span{display:flex;align-items:center;gap:4px;background:#fff;border:1px solid #dce6de;border-radius:4px;padding:5px}
+.home-layout-preview i{display:block;width:15px;height:15px;border-radius:4px;background:#a9cbb2;flex:none}
+.home-layout-preview b{height:4px;width:60%;background:#c9d9ce;border-radius:4px}
+.preview-grid{grid-template-columns:repeat(2,1fr)}
+.preview-grid span,.preview-shelf span{flex-direction:column}
+.preview-shelf{grid-auto-flow:column;grid-auto-columns:48px;overflow:hidden}
+.preview-ranked span:before{content:"";width:7px;height:7px;background:#6b9777;border-radius:50%;flex:none}
+.home-editor-section{scroll-margin-top:80px}
+.home-section-fields label,.home-section-fields input,.home-section-fields select{font-size:14px}
+.home-editor-row label{overflow-wrap:anywhere;min-width:0}
+@media(max-width:580px){.home-editor-row{gap:4px;padding:8px 6px}.home-editor-row button{min-width:36px;padding:6px}.home-editor-row label{font-size:13px}.home-section-fields .form-row{grid-template-columns:1fr}}

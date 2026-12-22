@@ -1,22 +1,52 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ArrowUp,ArrowDown,Plus,Trash2} from 'lucide-react'
-import {SECTION_LABELS,THEMES,normalizeHomeSettings} from '../features/homeLayout.js'
+import {SECTION_LABELS,THEMES,normalizeHomeSettings,HOME_LAYOUTS,HOME_DEFAULT_LAYOUTS,HOME_SOURCES,MAX_CUSTOM_SECTIONS} from '../features/homeLayout.js'
 const THEME_LABELS={sage:'أخضر',sand:'رملي',lilac:'بنفسجي',blue:'أزرق',rose:'وردي'}
+function AppPicker({apps,selected,onChange}){
+  const [query,setQuery]=useState('')
+  const shown=apps.filter(a=>a.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  return <div className="home-app-picker"><label>البحث عن تطبيق<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="اسم التطبيق"/></label><small>{selected.length} تطبيق محدد (حتى 50)</small><div className="home-app-picker-list">{shown.map(a=><label key={a.id}><input type="checkbox" checked={selected.includes(a.id)} disabled={!selected.includes(a.id)&&selected.length>=50} onChange={e=>onChange(e.target.checked?[...selected,a.id]:selected.filter(id=>id!==a.id))}/>{a.name}</label>)}{!shown.length&&<p>لا توجد تطبيقات مطابقة.</p>}</div></div>
+}
+function LayoutSelect({value,onChange}){
+  return <div><label>طريقة العرض<select value={value} onChange={e=>onChange(e.target.value)}>{Object.entries(HOME_LAYOUTS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><div className={'home-layout-preview preview-'+value} aria-hidden="true">{[0,1,2,3].map(i=><span key={i}><i/><b/></span>)}</div></div>
+}
 export function HomeSettingsEditor({settings,available,apps,categories,onSave}){
   const [draft,setDraft]=useState(()=>normalizeHomeSettings(settings))
   const [saving,setSaving]=useState(false)
   const [message,setMessage]=useState('')
+  const addedSection=useRef(null)
+  useEffect(()=>{if(addedSection.current){const el=document.getElementById(addedSection.current);el?.scrollIntoView({block:'start',behavior:'smooth'});el?.querySelector('input[type=text],input:not([type])')?.focus({preventScroll:true});addedSection.current=null}},[draft.sections])
   useEffect(()=>{setDraft(normalizeHomeSettings(settings))},[settings])
   const changeSection=(index,patch)=>setDraft(d=>({...d,sections:d.sections.map((s,i)=>i===index?{...s,...patch}:s)}))
   const move=(index,delta)=>setDraft(d=>{const sections=[...d.sections];const target=index+delta;if(target<0||target>=sections.length)return d;[sections[index],sections[target]]=[sections[target],sections[index]];return {...d,sections}})
   const update=(index,patch)=>setDraft(d=>({...d,collections:d.collections.map((c,i)=>i===index?{...c,...patch}:c)}))
   const add=()=>setDraft(d=>({...d,collections:[...d.collections,{id:crypto.randomUUID(),title:'',slug:categories[0]?.slug||'',theme:'sage',appIds:[]}]}))
-  const save=async e=>{e.preventDefault();if(saving)return;setSaving(true);setMessage('');try{await onSave(normalizeHomeSettings(draft));setMessage('تم نشر إعدادات الرئيسية لجميع الزوار.')}catch{setMessage('تعذر حفظ الإعدادات. أعد المحاولة.')}finally{setSaving(false)}}
+  const addSection=()=>{const key='custom-'+crypto.randomUUID();addedSection.current=key;setDraft(d=>({...d,sections:[...d.sections,{key,visible:true,title:'',description:'',source:'manual',slug:'',appIds:[],layout:'grid',limit:6}]}))}
+  const save=async e=>{e.preventDefault();if(saving)return;
+    if(draft.sections.some(s=>s.key.startsWith('custom-')&&(!s.title.trim()||(s.source==='category'&&!s.slug)))){setMessage('أكمل عنوان القسم والتصنيف المحدد قبل الحفظ.');return}
+    const config=normalizeHomeSettings(draft)
+    if(new TextEncoder().encode(JSON.stringify(config)).length>28000){setMessage('حجم الإعدادات كبير. قلّل عدد التطبيقات المختارة أو الأقسام.');return}
+    setSaving(true);setMessage('');try{await onSave(config);setMessage('تم نشر إعدادات الرئيسية لجميع الزوار.')}catch{setMessage('تعذر حفظ الإعدادات. أعد المحاولة.')}finally{setSaving(false)}}
   return <form className="home-settings-editor form" onSubmit={save}>
     <h2>تخصيص الصفحة الرئيسية</h2>
     {!available?<p className="notice" role="status">إعدادات الرئيسية المشتركة غير متاحة حالياً. أعد تحميل الصفحة.</p>:<>
-      <p>رتّب الأقسام أو أخفها، ثم احفظ التغييرات لنشرها لجميع الزوار.</p>
-      <div className="home-editor-sections">{draft.sections.map((s,i)=><div className="home-editor-row" key={s.key}><label><input type="checkbox" checked={s.visible} onChange={e=>changeSection(i,{visible:e.target.checked})}/>{SECTION_LABELS[s.key]}</label><button type="button" className="secondary" disabled={i===0} aria-label={'رفع '+SECTION_LABELS[s.key]} onClick={()=>move(i,-1)}><ArrowUp size={18}/></button><button type="button" className="secondary" disabled={i===draft.sections.length-1} aria-label={'خفض '+SECTION_LABELS[s.key]} onClick={()=>move(i,1)}><ArrowDown size={18}/></button></div>)}</div>
+      <p>أنشئ أقساماً جديدة أو رتّب الأقسام الموجودة واختر طريقة عرضها. احفظ التغييرات لنشرها لجميع الزوار.</p>
+      <button type="button" className="secondary home-add-section" disabled={draft.sections.filter(s=>s.key.startsWith('custom-')).length>=MAX_CUSTOM_SECTIONS} onClick={addSection}><Plus size={18}/> إضافة قسم جديد</button>
+      <div className="home-editor-sections">{draft.sections.map((s,i)=>{
+        const custom=s.key.startsWith('custom-'), title=custom?s.title||'قسم جديد':SECTION_LABELS[s.key]
+        return <div className="home-editor-section" key={s.key} id={s.key}>
+          <div className="home-editor-row"><label><input type="checkbox" checked={s.visible} onChange={e=>changeSection(i,{visible:e.target.checked})}/>{title}</label><button type="button" className="secondary" disabled={i===0} aria-label={'رفع '+title} onClick={()=>move(i,-1)}><ArrowUp size={18}/></button><button type="button" className="secondary" disabled={i===draft.sections.length-1} aria-label={'خفض '+title} onClick={()=>move(i,1)}><ArrowDown size={18}/></button>{custom&&<button type="button" className="reject" aria-label={'إزالة '+title} onClick={()=>setDraft(d=>({...d,sections:d.sections.filter(x=>x.key!==s.key)}))}><Trash2 size={18}/></button>}</div>
+          {custom?<div className="home-section-fields">
+            <label>عنوان القسم<input type="text" required maxLength={100} value={s.title} onChange={e=>changeSection(i,{title:e.target.value})} placeholder="مثلاً: تطبيقات للطلاب"/></label>
+            <label>الوصف (اختياري)<input maxLength={160} value={s.description} onChange={e=>changeSection(i,{description:e.target.value})}/></label>
+            <div className="form-row"><label>محتوى القسم<select value={s.source} onChange={e=>changeSection(i,{source:e.target.value,slug:e.target.value==='category'?(categories[0]?.slug||''):'',appIds:[]})}>{Object.entries(HOME_SOURCES).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label>عدد العناصر في الرئيسية<select value={s.limit} onChange={e=>changeSection(i,{limit:Number(e.target.value)})}>{[4,6,8,12].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
+            {s.source==='category'&&<label>التصنيف<select required value={s.slug} onChange={e=>changeSection(i,{slug:e.target.value})}><option value="">اختر تصنيفاً</option>{categories.map(c=><option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select></label>}
+            {s.source==='manual'&&<AppPicker apps={apps} selected={s.appIds} onChange={appIds=>changeSection(i,{appIds})}/>}
+            <LayoutSelect value={s.layout} onChange={layout=>changeSection(i,{layout})}/>
+            <small>الأقسام التي لا تحتوي تطبيقات متوافقة مع منصة الزائر لا تظهر.</small>
+          </div>:HOME_DEFAULT_LAYOUTS[s.key]&&<div className="home-section-fields"><LayoutSelect value={s.layout||HOME_DEFAULT_LAYOUTS[s.key]} onChange={layout=>changeSection(i,{layout})}/></div>}
+        </div>
+      })}</div>
       <h3>مجموعات التطبيقات</h3>
       {draft.collections.map((c,i)=><fieldset key={c.id} className="home-editor-collection"><label>عنوان المجموعة<input required maxLength={100} value={c.title} onChange={e=>update(i,{title:e.target.value})}/></label><div className="form-row"><label>المجال<select value={c.slug} onChange={e=>update(i,{slug:e.target.value,appIds:[]})}><option value="">اختيار تطبيقات يدويًا</option>{categories.map(x=><option key={x.slug} value={x.slug}>{x.name_ar}</option>)}</select></label><label>اللون<select value={c.theme} onChange={e=>update(i,{theme:e.target.value})}>{THEMES.map(t=><option key={t} value={t}>{THEME_LABELS[t]}</option>)}</select></label></div>
         {!c.slug&&<label>التطبيقات المختارة<select multiple size={5} value={c.appIds} onChange={e=>update(i,{appIds:Array.from(e.target.selectedOptions,x=>x.value)})}>{apps.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select><small>يمكن اختيار أكثر من تطبيق. المجموعة الفارغة لا تظهر للزوار.</small></label>}

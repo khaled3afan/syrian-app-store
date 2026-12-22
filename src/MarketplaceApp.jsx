@@ -9,7 +9,7 @@ import { AppCard } from './components/AppCards.jsx'
 import { HostedApkReview } from './components/HostedApkReview.jsx'
 import { HomePage } from './pages/HomePage.jsx'
 import { HomeSettingsEditor } from './components/HomeSettingsEditor.jsx'
-import { buildHomeLayout, isWebOnly, collectionApps, normalizeHomeSettings } from './features/homeLayout.js'
+import { buildHomeLayout, isWebOnly, collectionApps, customSectionApps, normalizeHomeSettings } from './features/homeLayout.js'
 import { CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppDetailPage } from './pages/PublicPages.jsx'
 import { CatalogPage } from './pages/CatalogPage.jsx'
 import { Search, House, LayoutGrid, UserRound, Settings } from 'lucide-react'
@@ -762,9 +762,11 @@ export default function App() {
   const isBrowse=route==='browse'||route.startsWith('browse/')||route.startsWith('search/')
   const browseMode=route.startsWith('browse/')?route.slice(7):'all'
   const webOnly=browseMode==='web-only'
+  const customBrowse=browseMode.startsWith('section/')
+  const selectedSection=customBrowse?normalizeHomeSettings(homeSettings).sections.find(s=>s.key===browseMode.slice(8)&&s.key.startsWith('custom-')&&s.visible):null
   const selectedCollection=browseMode.startsWith('collection/')?normalizeHomeSettings(homeSettings).collections.find(c=>c.id===browseMode.slice(11)):null
-  const browseApps=webOnly?apps.filter(isWebOnly):browseMode.startsWith('collection/')?collectionApps(selectedCollection,apps,categoriesView):browseMode==='recommended'?Array.from(new Map([...promotedApps,...trendingApps].map(a=>[a.id,a])).values()):browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
-  const browseTitle=selectedCollection?.title||({ 'web-only':'خدمات الويب فقط',recommended:'تطبيقات تستحق التجربة',trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||(browseMode.startsWith('collection/')?'المجموعة غير متاحة':'جميع التطبيقات')
+  const browseApps=customBrowse?customSectionApps(selectedSection,apps,categoriesView,{trending:trendingApps,promoted:promotedApps,popular:popularApps,newest:newApps}):webOnly?apps.filter(isWebOnly):browseMode.startsWith('collection/')?collectionApps(selectedCollection,apps,categoriesView):browseMode==='recommended'?Array.from(new Map([...promotedApps,...trendingApps].map(a=>[a.id,a])).values()):browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
+  const browseTitle=selectedSection?.title||selectedCollection?.title||({ 'web-only':'خدمات الويب فقط',recommended:'تطبيقات تستحق التجربة',trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||(customBrowse?'القسم غير متاح':browseMode.startsWith('collection/')?'المجموعة غير متاحة':'جميع التطبيقات')
   const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState}
   const appBackHref='#/'+returnCatalog
   const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
@@ -784,7 +786,7 @@ export default function App() {
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
-    {isBrowse&&<CatalogPage key={route} title={browseTitle} description={webOnly?'مواقع وخدمات تُستخدم من المتصفح، دون تطبيق Android أو iOS مسجل في الدليل.':undefined} lockPlatform={webOnly} showDirectory={!webOnly&&!browseMode.startsWith('collection/')} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} {...(webOnly?{platform:'web'}:{})}/>}
+    {isBrowse&&<CatalogPage key={route} title={browseTitle} description={webOnly?'مواقع وخدمات تُستخدم من المتصفح، دون تطبيق Android أو iOS مسجل في الدليل.':selectedSection?.description||undefined} lockPlatform={webOnly} showDirectory={!webOnly&&!customBrowse&&!browseMode.startsWith('collection/')} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} {...(webOnly?{platform:'web'}:{})}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}

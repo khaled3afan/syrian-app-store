@@ -1,5 +1,5 @@
 import {useMemo,useState} from 'react'
-import {Heart,Search,X} from 'lucide-react'
+import {Heart,Search,X,Bell} from 'lucide-react'
 import {AppCard} from '../components/AppCards.jsx'
 import {favoriteCatalog} from '../features/favorites.js'
 import {filterCatalogApps} from '../features/catalog.js'
@@ -10,7 +10,7 @@ export function FavoritesPage({authReady,session,favorites,apps,catalogLoading,c
   const {items,unavailable}=useMemo(()=>favoriteCatalog(favorites.ids,apps),[favorites.ids,apps])
   const results=useMemo(()=>filterCatalogApps(items,{query,platform,device}),[items,query,platform,device])
   return <main className="inner favorites-page">
-    <a className="back" href="#/account">← حسابي</a>
+    <div className="dashboard-actions"><a className="back" href="#/account">← حسابي</a><a className="secondary" href="#/updates"><Bell size={17}/> التحديثات</a></div>
     <header className="favorites-heading"><span><Heart size={27}/></span><div><h1>المفضلة</h1><p>تطبيقاتك وخدماتك المحفوظة في مكان واحد.</p></div></header>
     {!authReady?<div className="panel" role="status">جارٍ التحقق من الحساب...</div>:!session?<section className="panel account-guest"><Heart size={34}/><h2>احتفظ بتطبيقاتك المفضلة</h2><p>سجّل الدخول لمزامنة قائمتك بين الأجهزة.</p><button className="primary" onClick={onLogin}>تسجيل الدخول</button></section>:favorites.status==='loading'||catalogLoading?<div className="panel" role="status">جارٍ تحميل المفضلة...</div>:favorites.status==='error'?<div className="empty" role="alert">{favorites.error}<button className="secondary" onClick={favorites.reload}>إعادة المحاولة</button></div>:<>
       {catalogError&&<div className="catalog-status" role="alert">تعذر تحميل بعض التطبيقات. <button className="secondary" onClick={onRetryCatalog}>إعادة المحاولة</button></div>}

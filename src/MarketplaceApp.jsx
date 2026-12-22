@@ -13,8 +13,12 @@ import { CategoriesPage, CategoryPage, PublisherPage, DeveloperProfilePage, AppD
 import { CatalogPage } from './pages/CatalogPage.jsx'
 import { AccountPage } from './pages/AccountPage.jsx'
 import { FavoritesPage } from './pages/FavoritesPage.jsx'
+import { UpdatesPage } from './pages/UpdatesPage.jsx'
+import { useUpdates } from './hooks/useUpdates.js'
+import { dashboardApps, developerStatus, requestRows } from './features/developerDashboard.js'
+import { InstallControl } from './components/InstallControl.jsx'
 import { useFavorites } from './hooks/useFavorites.js'
-import { Search, House, LayoutGrid, UserRound, Heart } from 'lucide-react'
+import { Search, House, LayoutGrid, UserRound, Heart, Bell } from 'lucide-react'
 import { detectDevicePlatform, readPlatformPreference, savePlatformPreference, normalizePlatformPreference, platformMatches } from './features/devicePlatform.js'
 import { searchCatalog, browseQuery, browsePath, appPlatforms } from './features/catalog.js'
 import { fetchCatalogRows, fetchAdminRows } from './data/catalogQueries.js'
@@ -36,6 +40,15 @@ export default function App() {
   const [profile,setProfile] = useState(null)
   const [developer,setDeveloper] = useState(null)
   const [myApps,setMyApps] = useState([])
+  const [myRequests,setMyRequests]=useState({changes:[],transfers:[]})
+  const [myAppsStatus,setMyAppsStatus]=useState('loading')
+  const [myAppsRetry,setMyAppsRetry]=useState(0)
+  const [devTab,setDevTab]=useState('apps')
+  const [devQuery,setDevQuery]=useState('')
+  const [devStatus,setDevStatus]=useState('all')
+  const [devBusy,setDevBusy]=useState(false)
+  const devLock=useRef(false)
+  const [editTarget,setEditTarget]=useState(null)
   const [adminData,setAdminData] = useState({apps:[],developers:[],sources:[],changes:[],transfers:[],reports:[],versions:[],allApps:[],categories:[],allDevelopers:[],users:[],tags:[]})
   const [adminAppQuery,setAdminAppQuery] = useState('')
   const [adminAppStatus,setAdminAppStatus] = useState('all')
@@ -87,6 +100,7 @@ export default function App() {
   const [recoveryMode,setRecoveryMode] = useState(false)
   const favoriteState=useFavorites(supabase,session?.user?.id||null)
   const favorites=favoriteState.ids
+  const updates=useUpdates(supabase,session?.user?.id||null,favoriteState,apps,route)
   const activeUserId=useRef(null)
   const [profileName,setProfileName] = useState('')
   const [profileSaving,setProfileSaving] = useState(false)
@@ -168,7 +182,7 @@ export default function App() {
       // must not erase the account form or reload saved items.
       if(nextId&&!changed&&['TOKEN_REFRESHED','SIGNED_IN'].includes(event))return
       const version = ++authEventVersion.current
-      if(changed){setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([])}
+      if(changed){setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMyRequests({changes:[],transfers:[]});setMyAppsStatus('loading');setDevTab('apps');setDevQuery('');setDevStatus('all');setEditTarget(null);setVersionTarget(null);setChangeDrafts({});setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})}
 
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true)
@@ -247,7 +261,7 @@ export default function App() {
   useEffect(() => {
     const previous=previousRoute.current
     if(route.startsWith('app/')){
-      if(['browse','publisher','favorites'].includes(previous)||/^(browse|search|category|developer-profile)\//.test(previous))setReturnCatalog(previous)
+      if(['browse','publisher','favorites','updates'].includes(previous)||/^(browse|search|category|developer-profile)\//.test(previous))setReturnCatalog(previous)
       else if(!previous.startsWith('app/'))setReturnCatalog('browse')
     }
     previousRoute.current=route
@@ -257,13 +271,22 @@ export default function App() {
   useEffect(() => {
     let active=true
     async function loadMyApps() {
-      if (!developer || !session || !supabase) { setMyApps([]); return }
-      const {data} = await supabase.from('apps').select('*,category:categories(name_ar,slug),app_platforms(*),app_download_sources(*)').eq('developer_id',developer.id).order('created_at',{ascending:false})
-      if(active)setMyApps(data || [])
+      if (!developer || !session || !supabase || developer.status!=='approved' || route!=='dashboard') return
+      setMyAppsStatus('loading')
+      try{
+        const [a,c,t]=await Promise.all([
+          supabase.from('apps').select('*,category:categories!apps_category_id_fkey(name_ar,slug),app_platforms(*),app_download_sources(id,status,platform,version_name,created_at,published_at)').eq('developer_id',developer.id).order('created_at',{ascending:false}),
+          supabase.from('app_change_requests').select('id,app_id,status,admin_note,created_at').eq('submitted_by',session.user.id).order('created_at',{ascending:false}),
+          supabase.from('app_transfer_requests').select('id,app_id,status,admin_note,created_at').eq('requested_by',session.user.id).order('created_at',{ascending:false})
+        ])
+        if(!active)return
+        if(a.error||c.error||t.error)throw new Error('Dashboard load failed')
+        setMyApps(a.data||[]);setMyRequests({changes:c.data||[],transfers:t.data||[]});setMyAppsStatus('ready')
+      }catch{if(active)setMyAppsStatus('error')}
     }
     loadMyApps()
     return ()=>{active=false}
-  }, [developer,session,route])
+  }, [developer,session?.user?.id,route,myAppsRetry])
 
   useEffect(() => {
     let active = true
@@ -415,36 +438,62 @@ export default function App() {
   }
 
   async function submitVersion(e,app) {
+    e.preventDefault()
+    if(devLock.current||!isApprovedDeveloper||!session)return
+    devLock.current=true;setDevBusy(true)
+    const owner=session.user.id
+    try {
     e.preventDefault(); setMessage('')
     if(versionDraft.file&&(versionDraft.platform!=='android'||!/\.apk$/i.test(versionDraft.file.name))){setMessage('اختر منصة Android وملف APK صالح الامتداد.');return}
     if(!versionDraft.external_url.trim()&&!versionDraft.file){setMessage('أضف رابط ملف أو ارفع ملف APK.');return}
+    if(!versionDraft.file&&!safeExternalUrl(versionDraft.external_url)){setMessage('أدخل رابط تنزيل صالحاً.');return}
+    if(versionDraft.file&&versionDraft.external_url.trim()){setMessage('اختر مصدراً واحداً للإصدار.');return}
     let source={}
     if(versionDraft.file){
       const path=session.user.id+'/'+app.id+'/'+Date.now()+'-'+versionDraft.file.name.replace(/[^a-zA-Z0-9._-]/g,'_')
       const {error}=await supabase.storage.from('app-files').upload(path,versionDraft.file,{upsert:false,contentType:versionDraft.file.type||'application/vnd.android.package-archive'})
+      if(activeUserId.current!==owner)return
       if(error){setMessage(error.message);return}
       source={source_type:'hosted_file',storage_path:path}
     }else source={source_type:'external_file',external_url:versionDraft.external_url.trim()}
+    if(activeUserId.current!==owner)return
     const {error}=await supabase.from('app_download_sources').insert({
       app_id:app.id,platform:versionDraft.platform,...source,version_name:versionDraft.version_name||null,
       release_notes:versionDraft.release_notes||null,status:'pending',created_by:session.user.id
     })
+    if(activeUserId.current!==owner)return
     setMessage(error?'تعذر إرسال الإصدار: '+error.message:'تم إرسال الإصدار الجديد للمراجعة، وسيبقى الإصدار المنشور متاحاً حتى الموافقة.')
-    if(!error){setVersionTarget(null);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''});refreshAdmin()}
+    if(!error){setVersionTarget(null);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''});setMyAppsRetry(n=>n+1);refreshAdmin()}
+    }catch{if(activeUserId.current===owner)setMessage('تعذر إرسال الطلب. حاول مجدداً.')}finally{devLock.current=false;setDevBusy(false)}
   }
 
   async function submitChange(e,app) {
     e.preventDefault()
+    if(devLock.current||!isApprovedDeveloper||!session)return
+    devLock.current=true;setDevBusy(true)
+    const owner=session.user.id
+    try {
+    e.preventDefault()
     const draft=changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}
+    if(draft.tagline===(app.tagline||'')&&draft.description===(app.description||'')){setMessage('لم تتغير بيانات التطبيق.');return}
+    if(!draft.description.trim()){setMessage('أدخل وصف التطبيق.');return}
     const {error}=await supabase.from('app_change_requests').insert({app_id:app.id,developer_id:developer.id,submitted_by:session.user.id,payload:{tagline:draft.tagline,description:draft.description},status:'pending'})
+    if(activeUserId.current!==owner)return
     setMessage(error?'تعذر إرسال طلب التعديل: '+error.message:'تم إرسال التعديل للمراجعة، وستبقى البيانات الحالية منشورة حتى الموافقة.')
-    if(!error) refreshAdmin()
+    if(!error&&activeUserId.current===owner){setMyAppsRetry(n=>n+1);refreshAdmin()}
+    }catch{if(activeUserId.current===owner)setMessage('تعذر إرسال الطلب. حاول مجدداً.')}finally{devLock.current=false;setDevBusy(false)}
   }
 
   async function requestTransfer(app) {
+    if(devLock.current||!isApprovedDeveloper||!session)return
+    devLock.current=true;setDevBusy(true)
+    const owner=session.user.id
+    try {
     const {error}=await supabase.from('app_transfer_requests').insert({app_id:app.id,developer_id:developer.id,requested_by:session.user.id,message:'طلب ربط التطبيق بحساب المطور المعتمد.'})
+    if(activeUserId.current!==owner)return
     setMessage(error?'تعذر إرسال طلب النقل: '+error.message:'تم إرسال طلب نقل التطبيق إلى حسابك، وينتظر موافقة الإدارة.')
-    if(!error) refreshAdmin()
+    if(!error&&activeUserId.current===owner){setMyAppsRetry(n=>n+1);refreshAdmin()}
+    }catch{if(activeUserId.current===owner)setMessage('تعذر إرسال الطلب. حاول مجدداً.')}finally{devLock.current=false;setDevBusy(false)}
   }
 
   async function approveApp(id) {
@@ -796,7 +845,7 @@ export default function App() {
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
       <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/">الرئيسية</a><a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} aria-current={route==='developer'?'page':undefined} href="#/developer">للمطورين</a></nav>
-      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/favorites">المفضلة</a><a href="#/account">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
+      {session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}<a href="#/favorites">المفضلة</a><a className="updates-link" href="#/updates" aria-label={'التحديثات، '+updates.unread+' غير مقروءة'}><Bell size={19}/>{updates.unread>0&&<span className="update-count">{updates.unread}</span>}</a><a href="#/account">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}
     </header>
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
@@ -839,20 +888,27 @@ export default function App() {
       <button className="primary">{isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
-    {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} message={message}/>}
+    {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} updates={updates} message={message}/>}
     {route==='favorites'&&<FavoritesPage key={session?.user?.id||'guest'} authReady={authReady} session={session} favorites={favoriteState} apps={apps} catalogLoading={loading} catalogError={catalogError} onRetryCatalog={refreshCatalog} onLogin={requestLogin} device={devicePlatform}/>}
+    {route==='updates'&&<UpdatesPage session={session} authReady={authReady} updates={updates} loading={loading} catalogError={catalogError} onRetryCatalog={refreshCatalog} onLogin={requestLogin}/>}
     {route==='dashboard'&&session&&developer&&<main className="inner">{!authReady?<div className="panel" role="status">جارٍ تحميل الحساب...</div>:<><div className="page-title"><h1>لوحة المطور</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p><a className="back" href="#/account">← الحساب الشخصي</a></div>{!isApprovedDeveloper?<section className="panel"><p>حساب المطور غير معتمد حالياً.</p><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a></section>:<>
       <div className="stats-grid"><div><b>{myApps.length}</b><small>إجمالي التطبيقات</small></div><div><b>{myApps.filter(a=>a.status==='published').length}</b><small>منشورة</small></div><div><b>{myApps.filter(a=>a.status==='pending').length}</b><small>قيد المراجعة</small></div></div>
-      <div className="dashboard-actions"><a className="primary" href="#/submit">إضافة تطبيق جديد</a></div>
-      {myApps.map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div><a className="secondary" href={'#/app/'+app.slug}>عرض التطبيق</a></div>
-        {app.status!=='archived'&&<><form className="form inline-form" onSubmit={e=>submitChange(e,app)}><b>طلب تعديل بيانات التطبيق</b><label>الوصف المختصر<input value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).tagline} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),tagline:e.target.value}}))}/></label><label>الوصف الكامل<textarea value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).description} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),description:e.target.value}}))}/></label><button className="secondary">إرسال التعديل للمراجعة</button></form>
-        {app.status==='published'&&<>        <button className="secondary" onClick={()=>setVersionTarget(versionTarget===app.id?null:app.id)}>إضافة إصدار جديد</button>
-        {versionTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitVersion(e,app)}><label>المنصة<select value={versionDraft.platform} onChange={e=>setVersionDraft({...versionDraft,platform:e.target.value})}><option value="android">Android</option><option value="ios">Apple</option><option value="web">ويب</option></select></label><label>رقم الإصدار<input value={versionDraft.version_name} onChange={e=>setVersionDraft({...versionDraft,version_name:e.target.value})}/></label><label>رابط ملف خارجي<input type="url" value={versionDraft.external_url} onChange={e=>setVersionDraft({...versionDraft,external_url:e.target.value})}/></label><label>أو رفع ملف<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setVersionDraft({...versionDraft,file:e.target.files?.[0]||null})}/></label><label>ملاحظات التحديث<textarea value={versionDraft.release_notes} onChange={e=>setVersionDraft({...versionDraft,release_notes:e.target.value})}/></label><button className="primary">إرسال الإصدار للمراجعة</button></form>}
+      <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق جديد</a><button className="secondary" onClick={()=>setMyAppsRetry(n=>n+1)}>تحديث البيانات ↻</button></div>
+      <nav className="developer-tabs" aria-label="أقسام لوحة المطور">{[['apps','تطبيقاتي'],['requests','طلباتي'],['transfer','نقل تطبيق']].map(([id,label])=><button key={id} type="button" className={devTab===id?'active':''} aria-pressed={devTab===id} onClick={()=>{setDevTab(id);setDevQuery('');setDevStatus('all')}}>{label}</button>)}</nav>
+      {message&&<p className="message" role="status">{message}</p>}
+      {myAppsStatus==='loading'?<div className="panel" role="status">جارٍ تحميل تطبيقاتك وطلباتك...</div>:myAppsStatus==='error'?<div className="panel" role="alert">تعذر تحميل بيانات لوحة المطور. <button className="secondary" onClick={()=>setMyAppsRetry(n=>n+1)}>إعادة المحاولة</button></div>:<>
+      {devTab!=='requests'&&<div className="developer-filters"><input type="search" aria-label="بحث في التطبيقات" placeholder="ابحث باسم التطبيق..." value={devQuery} onChange={e=>setDevQuery(e.target.value)}/>{devTab==='apps'&&<select aria-label="حالة التطبيق" value={devStatus} onChange={e=>setDevStatus(e.target.value)}><option value="all">جميع الحالات</option>{Object.entries(developerStatus).filter(([id])=>id!=='approved').map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>}</div>}
+      {devTab==='apps'&&<>
+      {dashboardApps(myApps,devQuery,devStatus).map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div>{app.status==='published'&&<a className="secondary" href={'#/app/'+encodeURIComponent(app.slug)}>عرض التطبيق</a>}</div>
+        {['published','pending','rejected'].includes(app.status)&&<><button className="secondary" disabled={devBusy} onClick={()=>setEditTarget(editTarget===app.id?null:app.id)}>{editTarget===app.id?'إغلاق التعديل':'طلب تعديل البيانات'}</button>{editTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitChange(e,app)}><b>طلب تعديل بيانات التطبيق</b><label>الوصف المختصر<input value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).tagline} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),tagline:e.target.value}}))}/></label><label>الوصف الكامل<textarea value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).description} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),description:e.target.value}}))}/></label><button className="secondary" disabled={devBusy||myRequests.changes.some(r=>r.app_id===app.id&&r.status==='pending')}>إرسال التعديل للمراجعة</button></form>}
+        {app.status==='published'&&<>        <button className="secondary" disabled={devBusy} onClick={()=>{setVersionTarget(versionTarget===app.id?null:app.id);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})}}>إضافة إصدار جديد</button>
+        {versionTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitVersion(e,app)}><label>المنصة<select value={versionDraft.platform} onChange={e=>setVersionDraft({...versionDraft,platform:e.target.value,file:null})}><option value="android">Android</option><option value="ios">Apple</option><option value="web">ويب</option></select></label><label>رقم الإصدار<input value={versionDraft.version_name} onChange={e=>setVersionDraft({...versionDraft,version_name:e.target.value})}/></label><label>رابط ملف خارجي<input type="url" value={versionDraft.external_url} onChange={e=>setVersionDraft({...versionDraft,external_url:e.target.value})}/></label>{versionDraft.platform==='android'&&<label>أو رفع ملف<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setVersionDraft({...versionDraft,file:e.target.files?.[0]||null})}/></label>}<label>ملاحظات التحديث<textarea value={versionDraft.release_notes} onChange={e=>setVersionDraft({...versionDraft,release_notes:e.target.value})}/></label><button className="primary" disabled={devBusy}>إرسال الإصدار للمراجعة</button></form>}
         </>}
       </>}
-      </section>)}
-      <section className="panel admin-panel"><b>تطبيقات أضافتها الإدارة ويمكنك طلب نقلها إلى حسابك</b>{apps.filter(a=>a.listing_source==='admin').map(app=><div className="review-row" key={app.id}><div><strong>{app.name}</strong><small>الناشر الحالي: متجر تطبيقات سوريا</small></div><button className="secondary" onClick={()=>requestTransfer(app)}>طلب نقل التطبيق</button></div>)}{!apps.some(a=>a.listing_source==='admin')&&<p>لا توجد تطبيقات إدارية متاحة لطلب النقل.</p>}</section>
-      {message&&<p className="message">{message}</p>}
+      {app.app_download_sources?.length>0&&<details className="developer-release-list"><summary>الإصدارات ومصادر التنزيل ({app.app_download_sources.length})</summary>{app.app_download_sources.map(r=><div key={r.id}>{platformNames[r.platform]} · {r.version_name||'بدون رقم إصدار'} · {developerStatus[r.status]||r.status}</div>)}</details>}
+      </section>)}{!dashboardApps(myApps,devQuery,devStatus).length&&<div className="empty">لا توجد تطبيقات مطابقة.</div>}</>}
+      {devTab==='requests'&&<section className="panel admin-panel"><h2>حالة الطلبات</h2>{requestRows(myRequests.changes,myRequests.transfers,[...apps,...myApps]).map(r=><div className="review-row" key={r.id}><div><strong>{r.name}</strong><small>{r.kind} · {new Date(r.created_at).toLocaleDateString('ar')}</small>{r.admin_note&&<p>{r.admin_note}</p>}</div><span className="developer-status">{developerStatus[r.status]||r.status}</span></div>)}{!myRequests.changes.length&&!myRequests.transfers.length&&<p>لم ترسل طلبات بعد.</p>}</section>}
+      {devTab==='transfer'&&<section className="panel admin-panel"><b>تطبيقات أضافتها الإدارة ويمكنك طلب نقلها إلى حسابك</b>{dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).map(app=><div className="review-row" key={app.id}><div><strong>{app.name}</strong><small>الناشر الحالي: متجر تطبيقات سوريا</small></div><button className="secondary" disabled={devBusy||myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')} onClick={()=>requestTransfer(app)}>{myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')?'قيد المراجعة':'طلب نقل التطبيق'}</button></div>)}{!dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).length&&<p>لا توجد تطبيقات إدارية مطابقة.</p>}</section>}</>}
      </>}</>}</main>}
 
     {route==='admin'&&<main className="inner admin-workspace" data-admin-tab={adminTab}>{!authReady?<div className="panel">جارٍ التحقق من جلسة الدخول...</div>:!session?<section className="panel access-panel"><div className="page-title"><small>منطقة محمية</small><h1>تسجيل الدخول مطلوب</h1><p>يجب تسجيل الدخول بحساب الإدارة للوصول إلى لوحة التحكم.</p></div><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button><a className="back" href="#/">العودة إلى المتجر</a></section>:!isAdmin?<section className="panel access-panel"><h1>لا تملك صلاحية الوصول</h1><p>هذا القسم متاح لحسابات الإدارة فقط.</p><a className="back" href="#/">العودة إلى المتجر</a></section>:<><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>
@@ -891,15 +947,15 @@ export default function App() {
         {message&&<p className="message">{message}</p>}
       </form></>}
     </main>}
-    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','account','favorites','admin','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
-    <footer><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
+    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','account','favorites','updates','admin','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
+    <footer><InstallControl/><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
       <a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/"><House size={23}/><small>الرئيسية</small></a>
       <a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories"><LayoutGrid size={23}/><small>التصنيفات</small></a>
       <a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse"><Search size={23}/><small>بحث</small></a>
       <a className={route==='favorites'?'active':''} aria-current={route==='favorites'?'page':undefined} href="#/favorites"><Heart size={23}/><small>المفضلة</small></a>
-      <a className={['account','admin','dashboard'].includes(route)?'active':''} aria-current={route==='account'?'page':undefined} href="#/account"><UserRound size={23}/><small>حسابي</small></a>
+      <a className={['account','admin','dashboard','updates'].includes(route)?'active':''} aria-current={route==='account'?'page':undefined} href="#/account"><span className="nav-account-icon"><UserRound size={23}/>{updates.unread>0&&<i className="nav-update-dot" aria-label={updates.unread+' تحديث جديد'}/>}</span><small>حسابي</small></a>
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>

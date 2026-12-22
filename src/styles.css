@@ -976,3 +976,13 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .catalog-favorite-row .app-card{flex:1;min-width:0;box-shadow:none;border:0;background:transparent}
 .favorite-remove.saved{color:#a5364b;background:#fff1f4}
 @media(max-width:580px){.catalog-page .app-grid{grid-template-columns:1fr}}
+/* Developer workspace, update inbox and install entry */
+.developer-tabs{display:flex;gap:8px;margin:18px 0;flex-wrap:wrap}
+.developer-tabs button{border:1px solid var(--line);border-radius:11px;padding:12px 17px;background:white;color:#345746;font-weight:700;flex:1}
+.developer-tabs button.active{background:#123c30;color:white;border-color:#123c30}
+.developer-filters{display:flex;gap:10px;margin-bottom:16px}.developer-filters input,.developer-filters select{border:1px solid var(--line);border-radius:10px;padding:12px;background:white;min-width:0}.developer-filters input{flex:1}
+.developer-status,.update-new{padding:5px 9px;border-radius:8px;background:#e4f2e8;color:#175d37;font-size:12px;font-weight:700}
+.developer-release-list{padding:12px;background:#f5f8f5;border-radius:10px;margin-top:12px}.developer-release-list summary{cursor:pointer;font-weight:700}.developer-release-list div{padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.updates-link{display:flex;align-items:center;gap:3px}.update-count{background:#176b45;color:white;padding:3px 6px;border-radius:12px}.nav-account-icon{position:relative;display:grid;place-items:center}.nav-update-dot{position:absolute;width:9px;height:9px;border:1px solid white;background:#d66b32;border-radius:50%;top:0;left:-3px}
+.updates-list{display:grid;gap:12px}.update-item{margin:0}.update-item.unread{border-inline-start:4px solid #176b45}.update-top{display:flex;gap:12px;align-items:center;justify-content:space-between}.update-item p{line-height:1.7}.update-note{white-space:pre-wrap;overflow-wrap:anywhere}.install-control{position:relative}.install-control button{display:inline-flex;align-items:center;gap:8px}.install-instructions{position:absolute;bottom:calc(100% + 10px);inset-inline-start:0;background:white;color:#123c30;padding:15px;width:min(330px,85vw);box-shadow:0 6px 25px #0002;border:1px solid var(--line);border-radius:12px;z-index:5;line-height:1.6}.install-instructions p{margin:8px 0}.install-instructions .text-button{float:left}
+@media(max-width:580px){.developer-filters{flex-direction:column}.developer-tabs button{padding:10px 6px;font-size:12px}.mobile-store-nav{grid-template-columns:repeat(5,minmax(0,1fr))}}

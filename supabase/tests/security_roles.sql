@@ -65,15 +65,42 @@ begin
     perform set_config('request.jwt.claim.sub',admin_user::text,true);
     perform set_config('request.jwt.claims',jsonb_build_object('sub',admin_user::text,'role','authenticated')::text,true);
     update public.apps set status='published' where id=app_id_test;
-    begin
-      update public.app_download_sources set status='published' where id=source_id_test;
-      raise exception 'unreviewed hosted file accepted';
-    exception when check_violation then null; end;
-    update public.app_download_sources set status='published',reviewed_sha256=repeat('a',64),reviewed_signature_sha256=repeat('b',64),review_note='Synthetic review fixture only',reviewed_at=now() where id=source_id_test;
+    -- Admin may approve with all review metadata null.
+    update public.app_download_sources set status='published',published_at=now() where id=source_id_test;
     get diagnostics seen=row_count;
-    if seen<>1 then raise exception 'verified fixture publication failed'; end if;
+    if seen<>1 or not exists(select 1 from public.app_download_sources where id=source_id_test
+      and status='published' and reviewed_sha256 is null and reviewed_signature_sha256 is null
+      and review_note is null and reviewed_at is null) then raise exception 'direct publication failed'; end if;
+    -- Admin may publish a new uploaded source without a separate review step.
+    insert into public.app_download_sources(app_id,platform,source_type,storage_path,created_by,status,published_at)
+      values(app_id_test,'android','hosted_file',admin_user::text||'/'||app_id_test::text||'/direct.apk',admin_user,'published',now());
+    -- Preserve hosted APK Android restriction.
+    begin
+      insert into public.app_download_sources(app_id,platform,source_type,storage_path,created_by,status)
+        values(app_id_test,'ios','hosted_file','invalid.apk',admin_user,'published');
+      raise exception 'non-Android hosted file accepted';
+    exception when check_violation then null; end;
+    perform set_config('request.jwt.claim.sub',dev_user::text,true);
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',dev_user::text,'role','authenticated')::text,true);
+    update public.app_download_sources set status='rejected' where id=source_id_test;
+    get diagnostics seen=row_count;
+    if seen<>0 then raise exception 'developer changed published source'; end if;
+    begin
+      insert into public.app_download_sources(app_id,platform,source_type,storage_path,created_by,status)
+        values(app_id_test,'android','hosted_file',dev_user::text||'/'||app_id_test::text||'/bypass.apk',dev_user,'published');
+      raise exception 'developer self-published source';
+    exception when insufficient_privilege then null; end;
+    perform set_config('request.jwt.claim.sub','',true);
+    perform set_config('request.jwt.claims','{"role":"anon"}',true);
+    execute 'set local role anon';
+    if not exists(select 1 from public.app_download_sources where id=source_id_test and status='published') then raise exception 'published source unavailable to visitor'; end if;
+    execute 'reset role';
     perform set_config('request.jwt.claim.sub',regular_user::text,true);
     perform set_config('request.jwt.claims',jsonb_build_object('sub',regular_user::text,'role','authenticated')::text,true);
+    execute 'set local role authenticated';
+    update public.app_download_sources set status='rejected' where id=source_id_test;
+    get diagnostics seen=row_count;
+    if seen<>0 then raise exception 'regular user changed source'; end if;
     begin
       insert into public.app_reports(app_id,reporter_id,reason,status) values(app_id_test,regular_user,'fake','resolved');
       raise exception 'self resolved report accepted';

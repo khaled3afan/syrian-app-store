@@ -62,3 +62,12 @@ export function browsePath(query) {
     const q=String(query||'').trim()
     return q?'#/search/'+encodeURIComponent(q):'#/browse'
 }
+
+// Scoped lists must not advertise categories that are absent from their own results.
+export function catalogSearchScope(scope, apps, categories) {
+    const labels={category:'هذا التصنيف',group:'هذه المجموعة',section:'هذا القسم',web:'خدمات الويب',publisher:'تطبيقات هذا الناشر'}
+    const label=labels[scope]||''
+    if(!label)return {label:'',categories,showCategory:true,showPlatform:true,showDirectory:true}
+    const available=categories.filter(c=>apps.some(a=>a.category?.slug===c.slug||a.categories?.some(x=>x.slug===c.slug)))
+    return {label,categories:available,showCategory:scope!=='category'&&available.length>1,showPlatform:scope!=='web',showDirectory:false}
+}

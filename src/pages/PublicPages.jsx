@@ -21,13 +21,13 @@ export function CategoryPage({categoriesView,selectedCategory,categoryApps}) {
 }
 
 export function PublisherPage({publisherApps,...catalogProps}) {
-  return <CatalogPage title="متجر تطبيقات سوريا" description="التطبيقات التي أضافتها إدارة المتجر مباشرة. متجر تطبيقات سوريا دليل مستقل وليس المطور الأصلي لهذه التطبيقات." apps={publisherApps} showDirectory={false} {...catalogProps}/>
+  return <CatalogPage scope="publisher" title="متجر تطبيقات سوريا" description="التطبيقات التي أضافتها إدارة المتجر مباشرة. متجر تطبيقات سوريا دليل مستقل وليس المطور الأصلي لهذه التطبيقات." apps={publisherApps} showDirectory={false} {...catalogProps}/>
 }
 
 export function DeveloperProfilePage({publicDeveloper,developerApps,profileLoading,profileError,onRetryProfile,...catalogProps}) {
   if(!publicDeveloper)return <main className="inner narrow"><a className="back" href="#/browse">← التطبيقات</a><div className="empty" role="status">{profileLoading?'جارٍ تحميل صفحة المطور...':profileError?'تعذر تحميل صفحة المطور.':'صفحة المطور غير متاحة حالياً.'}{profileError&&<button className="secondary" onClick={onRetryProfile}>إعادة المحاولة</button>}</div></main>
   const website=safeExternalUrl(publicDeveloper.website_url)
-  return <CatalogPage title={publicName(publicDeveloper)} description={publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'} titleExtra={website&&<a className="secondary publisher-website" href={website} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>} apps={developerApps} showDirectory={false} {...catalogProps}/>
+  return <CatalogPage scope="publisher" title={publicName(publicDeveloper)} description={publicDeveloper.description||'تطبيقات منشورة في متجر تطبيقات سوريا.'} titleExtra={website&&<a className="secondary publisher-website" href={website} target="_blank" rel="noreferrer">الموقع الرسمي ↗</a>} apps={developerApps} showDirectory={false} {...catalogProps}/>
 }
 
 export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,openDownload,favorites,favoriteState,signedIn,toggleFavorite,reportApp,canReport,requestLogin,relatedApps,detailPromoted,message,loading,error,onRetry,platform='auto',device='all',onPlatformChange}) {

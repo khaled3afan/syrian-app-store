@@ -986,3 +986,9 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .updates-link{display:flex;align-items:center;gap:3px}.update-count{background:#176b45;color:white;padding:3px 6px;border-radius:12px}.nav-account-icon{position:relative;display:grid;place-items:center}.nav-update-dot{position:absolute;width:9px;height:9px;border:1px solid white;background:#d66b32;border-radius:50%;top:0;left:-3px}
 .updates-list{display:grid;gap:12px}.update-item{margin:0}.update-item.unread{border-inline-start:4px solid #176b45}.update-top{display:flex;gap:12px;align-items:center;justify-content:space-between}.update-item p{line-height:1.7}.update-note{white-space:pre-wrap;overflow-wrap:anywhere}.install-control{position:relative}.install-control button{display:inline-flex;align-items:center;gap:8px}.install-instructions{position:absolute;bottom:calc(100% + 10px);inset-inline-start:0;background:white;color:#123c30;padding:15px;width:min(330px,85vw);box-shadow:0 6px 25px #0002;border:1px solid var(--line);border-radius:12px;z-index:5;line-height:1.6}.install-instructions p{margin:8px 0}.install-instructions .text-button{float:left}
 @media(max-width:580px){.developer-filters{flex-direction:column}.developer-tabs button{padding:10px 6px;font-size:12px}.mobile-store-nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Make scoped search clearly distinct from the full directory. */
+.catalog-scope{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;font-size:14px;color:#456354}
+.catalog-scope a{color:#1d5742;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.catalog-filters.scoped-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.catalog-filters.scoped-filters label:last-child{grid-column:auto}

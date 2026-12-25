@@ -848,8 +848,9 @@ export default function App() {
   const selectedSection=customBrowse?normalizeHomeSettings(homeSettings).sections.find(s=>s.key===browseMode.slice(8)&&s.key.startsWith('custom-')&&s.visible):null
   const selectedCollection=browseMode.startsWith('collection/')?normalizeHomeSettings(homeSettings).collections.find(c=>c.id===browseMode.slice(11)):null
   const browseApps=customBrowse?customSectionApps(selectedSection,apps,categoriesView,{trending:trendingApps,promoted:promotedApps,popular:popularApps,newest:newApps}):webOnly?apps.filter(isWebOnly):browseMode.startsWith('collection/')?collectionApps(selectedCollection,apps,categoriesView):browseMode==='recommended'?Array.from(new Map([...promotedApps,...trendingApps].map(a=>[a.id,a])).values()):browseMode==='trending'?trendingApps:browseMode==='popular'?popularApps:browseMode==='new'?newApps:apps
+  const browseScope=webOnly?'web':customBrowse?'section':browseMode.startsWith('collection/')?'group':['recommended','trending','popular','new'].includes(browseMode)?'section':'all'
   const browseTitle=selectedSection?.title||selectedCollection?.title||({ 'web-only':'خدمات الويب فقط',recommended:'تطبيقات تستحق التجربة',trending:'اختيارات المتجر',popular:'الأكثر نقرًا على التنزيل',new:'أُضيفت حديثاً'})[browseMode]||(customBrowse?'القسم غير متاح':browseMode.startsWith('collection/')?'المجموعة غير متاحة':'جميع التطبيقات')
-  const catalogStateProps={initialState:catalogStates.current.get(route),onStateChange:saveCatalogState,favoriteState,signedIn:!!session,onToggleFavorite:toggleFavorite}
+  const catalogStateProps={onGlobalSearch:href=>catalogStates.current.delete(href.slice(2)),initialState:catalogStates.current.get(route),onStateChange:saveCatalogState,favoriteState,signedIn:!!session,onToggleFavorite:toggleFavorite}
   const appBackHref='#/'+returnCatalog
   const searchBox = <div className="search-wrap" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSearchFocus(false)}} onKeyDown={e=>{if(e.key==='Escape')setSearchFocus(false)}}>
     <form className="search" role="search" onSubmit={e=>{e.preventDefault();location.hash=browsePath(query).slice(1);setSearchFocus(false);setQuery('')}}>
@@ -868,12 +869,12 @@ export default function App() {
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
-    {isBrowse&&<CatalogPage key={route} title={browseTitle} description={webOnly?'مواقع وخدمات تُستخدم من المتصفح، دون تطبيق Android أو iOS مسجل في الدليل.':selectedSection?.description||undefined} lockPlatform={webOnly} showDirectory={!webOnly&&!customBrowse&&!browseMode.startsWith('collection/')} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} {...(webOnly?{platform:'web'}:{})}/>}
+    {isBrowse&&<CatalogPage key={route} title={browseTitle} scope={browseScope} description={webOnly?'مواقع وخدمات تُستخدم من المتصفح، دون تطبيق Android أو iOS مسجل في الدليل.':selectedSection?.description||undefined} lockPlatform={webOnly} showDirectory={!webOnly&&!customBrowse&&!browseMode.startsWith('collection/')} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} {...(webOnly?{platform:'web'}:{})}/>}
     {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
-    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...catalogStateProps} {...platformProps} />}
+    {route.startsWith('category/')&&<CatalogPage key={route} title={categoriesView.find(c=>c.slug===selectedCategory)?.name_ar||'التصنيف'} scope="category" apps={categoryApps} categories={categoriesView.filter(c=>c.slug===selectedCategory)} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} showDirectory={false} {...catalogStateProps} {...platformProps} />}
 
     {route==='publisher'&&<PublisherPage key={route} publisherApps={publisherApps} categories={categoriesView} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} />}
 

@@ -27,3 +27,22 @@ test('gallery RTL swipe and circular navigation ignore small and vertical gestur
   assert.equal(galleryStep(3,1,4),0)
   assert.equal(galleryStep(0,1,0),-1)
 })
+
+test('scoped search hides redundant category and restricts group filters to included apps',async()=>{
+  const {catalogSearchScope,browsePath}=await import('../src/features/catalog.js')
+  const categories=[{slug:'finance',name_ar:'مالية'},{slug:'health',name_ar:'صحة'},{slug:'web',name_ar:'ويب'}]
+  const apps=[{name:'شام كاش',category:categories[0],platform:'android'},{name:'صحة',categories:[categories[1]],platform:'android'}]
+  assert.equal(catalogSearchScope('category',apps.slice(0,1),categories).showCategory,false)
+  const group=catalogSearchScope('group',apps,categories)
+  assert.deepEqual(group.categories.map(c=>c.slug),['finance','health'])
+  assert.equal(group.showCategory,true)
+  assert.equal(group.showDirectory,false)
+  assert.equal(catalogSearchScope('section',apps.slice(0,1),categories).showCategory,false)
+  assert.equal(catalogSearchScope('web',[],categories).showPlatform,false)
+  assert.equal(catalogSearchScope('publisher',apps,categories).showDirectory,false)
+  assert.deepEqual(catalogSearchScope('all',apps,categories).categories,categories)
+  assert.equal(catalogSearchScope('all',apps,categories).showDirectory,true)
+  assert.equal(browsePath('شام كاش'),'#/search/'+encodeURIComponent('شام كاش'))
+  assert.deepEqual(filterCatalogApps(apps.slice(0,1),{query:'صحة'}),[])
+  assert.equal(filterCatalogApps(apps,{query:'صحة'}).length,1)
+})

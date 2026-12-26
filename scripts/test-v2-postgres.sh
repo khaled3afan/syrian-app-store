@@ -11,9 +11,11 @@ pg createdb -U postgres "$db"
 sql "$db" < supabase/tests/isolated/compat.sql
 sql "$db" < supabase/schema.sql
 sql "$db" < supabase/marketplace_extension.sql
-# Replay only the explicitly selected additive historical segments on a disposable DB.
-sed -n '/^-- Recorded migration: 20261218225036/,/^-- Recorded migration: 20261221085759/{ /^-- Recorded migration: 20261221085759/d; p; }' supabase/history/applied_migrations.sql | sql "$db"
-for path in security_hardening developer_privacy_and_apk_review direct_apk_publication prevent_duplicate_app_names home_settings admin_delete_archived_apks; do
+# Schema-only baseline snapshots: no historical production records.
+sql "$db" < supabase/tests/isolated/baseline_additions.sql
+sql "$db" < supabase/security_hardening.sql
+sql "$db" < supabase/tests/isolated/baseline_privacy.sql
+for path in direct_apk_publication prevent_duplicate_app_names home_settings admin_delete_archived_apks; do
   sql "$db" < "supabase/$path.sql"
 done
 sql "$db" < supabase/tests/duplicate_app_names.sql

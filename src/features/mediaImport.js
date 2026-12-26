@@ -34,3 +34,27 @@ export function mergeStoreText(draft,metadata,selected=[]) {
   }
   return next
 }
+
+// The listing URL is a separate explicit selection; do not remove other configured platforms.
+export function mergeNewAppStoreDraft(draft,media,selected=[],sourceUrl=''){
+  let next=mergeStoreText(draft,media?.metadata,selected)
+  if(selected.includes('icon')&&safeExternalUrl(media?.icon_url))next={...next,icon_url:safeExternalUrl(media.icon_url)}
+  if(selected.includes('screenshots')){
+    const merged=mergeMediaDraft(next,{screenshots:media?.screenshots})
+    next={...next,screenshots_text:merged.screenshots_text}
+  }
+  if(selected.includes('store_link')&&supportedStoreUrl(sourceUrl)){
+    const url=new URL(sourceUrl)
+    const platform=url.hostname==='play.google.com'?'android':'ios'
+    const other=platform==='android'?'ios':'android'
+    const platforms={...next.platforms,[platform]:{...next.platforms[platform],enabled:true,store_url:url.href}}
+    // The initial empty Android toggle should not block an Apple-only import.
+    if(other==='android'&&!platforms.android.store_url&&!next.apk_file&&!next.apk_url)platforms.android={...platforms.android,enabled:false}
+    next={...next,platforms}
+  }
+  if(selected.includes('package_id')){
+    // The suggestion is derived separately; it is never used as the APK version.
+    next={...next,package_id:typeof media?.metadata?.package_id==='string'?media.metadata.package_id:''}
+  }
+  return next
+}

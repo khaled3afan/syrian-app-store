@@ -1021,3 +1021,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .form .store-import-field input{width:20px;height:20px;flex:0 0 auto}
 .store-import-field span{display:grid;gap:5px;min-width:0}
 .store-import-field small{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
+.new-app-method{display:flex;gap:7px;border-radius:12px;border:1px solid var(--line);padding:5px;background:#f2f7f3}
+.new-app-method button{flex:1;min-height:44px;border:0;border-radius:8px;background:transparent;color:#365c48;font-weight:650;font-size:14px}
+.new-app-method button.active{background:#fff;color:var(--green);box-shadow:0 1px 5px #102e241a}
+.new-app-import,.new-app-slug{display:grid;gap:9px;min-width:0}
+.new-app-import>.secondary{min-height:44px}
+.new-app-slug small{overflow-wrap:anywhere;text-align:left;color:#63796a}
+.new-app-slug button{justify-self:start}
+.import-icon-preview{width:64px;height:64px;border-radius:13px;object-fit:cover}
+.new-app-import .screenshot-editor-preview{max-width:100%}

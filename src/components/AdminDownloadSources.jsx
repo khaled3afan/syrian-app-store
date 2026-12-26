@@ -1,3 +1,5 @@
+import {ApkMetadataPanel} from './ApkMetadataPanel.jsx'
+import {apkMetadataFields,ensureApkMetadataSchema,formatApkSize} from '../features/apkMetadata.js'
 import {useEffect,useRef,useState} from 'react'
 import {safeExternalUrl,platformNames} from '../features/marketplaceHelpers.js'
 import {boundedRequest} from '../features/requestTimeout.js'
@@ -9,6 +11,8 @@ export function AdminDownloadSources({client,appId,appStatus,userId,onReview,onC
   const [version,setVersion]=useState(''),[notes,setNotes]=useState(''),[url,setUrl]=useState(''),[file,setFile]=useState(null),[fileKey,setFileKey]=useState(0),[busy,setBusy]=useState(false)
   const [downloadConfig,setDownloadConfig]=useState(null)
   const [progress,setProgress]=useState(null)
+  const [apkMetadata,setApkMetadata]=useState(null)
+  const metadataPending=!!file&&(apkMetadata?.file!==file||apkMetadata.pending)
   const [label,setLabel]=useState(''),[editingLabel,setEditingLabel]=useState(null)
   const lock=useRef(false),generation=useRef(0)
   async function load(){
@@ -22,7 +26,7 @@ export function AdminDownloadSources({client,appId,appStatus,userId,onReview,onC
   }
   useEffect(()=>{load();return()=>{generation.current++}},[appId,userId])
   async function add(e){
-    e.preventDefault();if(lock.current)return
+    e.preventDefault();if(lock.current||metadataPending)return
     if(!file&&!safeExternalUrl(url)){setMessage('اختر ملف APK أو أدخل رابط تنزيل صالحاً.');return}
     if(file&&url.trim()){setMessage('اختر ملفاً أو رابطاً واحداً.');return}
     if(file&&(!/\.apk$/i.test(file.name)||file.size<=4||file.size>MAX_APK_BYTES)){setMessage('اختر ملف APK صالحاً (حتى 200 ميغابايت).');return}
@@ -30,10 +34,11 @@ export function AdminDownloadSources({client,appId,appStatus,userId,onReview,onC
     try{
       let source={source_type:'external_file',external_url:safeExternalUrl(url)}
       if(file){
+        await ensureApkMetadataSchema(client)
         const path=await uploadApk(client,appId,file,{onProgress:setProgress})
-        source={source_type:'hosted_file',storage_path:path}
+        source={source_type:'hosted_file',storage_path:path,...apkMetadataFields(file,apkMetadata?.file===file?apkMetadata.data:null)}
       }
-      const {data:inserted,error}=await client.from('app_download_sources').insert({app_id:appId,platform:'android',...source,label:label.trim()||null,version_name:version.trim()||null,release_notes:notes.trim()||null,status:file?'pending':'published',published_at:file?null:new Date().toISOString(),created_by:userId}).select('*').single()
+      const {data:inserted,error}=await client.from('app_download_sources').insert({app_id:appId,platform:'android',...source,label:label.trim()||null,version_name:version.trim()||(file&&apkMetadata?.file===file?apkMetadata.data?.versionName:null)||null,release_notes:notes.trim()||null,status:file?'pending':'published',published_at:file?null:new Date().toISOString(),created_by:userId}).select('*').single()
       if(error)throw error
       let cleanupPending=[]
       if(file)({cleanupPending}=await publishHostedApk(client,inserted))
@@ -90,8 +95,8 @@ export function AdminDownloadSources({client,appId,appStatus,userId,onReview,onC
   const choices=buildDownloadOptions({...downloadConfig,app_download_sources:rows}).flatMap(group=>group.options.map(option=>({...option,platform:group.platform})))
   return <section className="panel admin-panel"><h2>ملفات APK ومصادر التنزيل للتطبيق الحالي</h2><p>يمكن إضافة إصدار جديد دون إنشاء تطبيق آخر. تنشر الإدارة المصادر مباشرة دون فحص للملف أو التوقيع.</p>
     {downloadConfig?<label>زر التنزيل الرئيسي<select disabled={busy} value={choices.some(o=>o.key===downloadConfig.primary_download_key)?downloadConfig.primary_download_key:''} onChange={e=>savePrimary(e.target.value)}><option value="">تلقائي — المتجر الرسمي أولاً</option>{choices.map(o=><option key={o.key} value={o.key}>{platformNames[o.platform]} · {o.label}</option>)}</select></label>:status==='ready'&&<p className="notice">اختيار المصدر الرئيسي يتطلب ترحيل قاعدة بيانات الإصدار 2.0.</p>}
-    {status==='loading'?<p role="status">جارٍ تحميل المصادر...</p>:status==='error'?<button className="secondary" onClick={load}>تعذر تحميل المصادر — إعادة المحاولة</button>:rows.length?rows.map(s=><div className="review-row" key={s.id}><div><strong>{s.label&&<>{s.label} · </>}{platformNames[s.platform]} · {s.version_name||'بدون إصدار'}</strong><small>{s.source_type==='hosted_file'?(isR2Path(s.storage_path)?'ملف APK · R2':'ملف APK · Supabase'):'رابط خارجي'} · {({pending:'قيد المراجعة',published:'منشور',rejected:'مرفوض',archived:'مؤرشف'})[s.status]||s.status}{s.storage_deleted_at?' · حُذف الملف وبقي سجل الإصدار':''}</small></div><div className="review-actions">{editingLabel?.id===s.id?<><label>اسم المصدر<input maxLength={120} disabled={busy} value={editingLabel.value} onChange={e=>setEditingLabel({id:s.id,value:e.target.value})}/></label><button type="button" disabled={busy} onClick={()=>saveLabel(s)}>حفظ الاسم</button><button type="button" disabled={busy} onClick={()=>setEditingLabel(null)}>إلغاء</button></>:<button type="button" disabled={busy} onClick={()=>setEditingLabel({id:s.id,value:s.label||''})}>تعديل اسم المصدر</button>}{['published','draft'].includes(appStatus)&&['pending','rejected'].includes(s.status)&&<button className="approve" disabled={busy||!downloadConfig} onClick={()=>review(s)}>اعتماد ونشر دون فحص</button>}{s.status==='published'&&<button className="reject" disabled={busy} onClick={()=>review(s,'rejected')}>إيقاف المصدر</button>}{s.source_type==='hosted_file'&&s.status!=='published'&&!s.storage_deleted_at&&<button className="reject" disabled={busy||!downloadConfig} onClick={()=>remove(s)}>حذف الملف نهائياً</button>}</div></div>):<p>لا توجد مصادر تنزيل مسجلة.</p>}
-    {['published','draft'].includes(appStatus)&&<form className="form inline-form" onSubmit={add}><label>اسم مصدر التنزيل (اختياري)<input maxLength={120} value={label} onChange={e=>setLabel(e.target.value)}/></label><label>رقم الإصدار<input value={version} onChange={e=>setVersion(e.target.value)}/></label><label>رفع ملف APK<input key={fileKey} type="file" accept=".apk,application/vnd.android.package-archive" onChange={e=>setFile(e.target.files?.[0]||null)}/></label><label>أو رابط APK مباشر<input type="url" value={url} onChange={e=>setUrl(e.target.value)}/></label><label>ملاحظات الإصدار<textarea value={notes} onChange={e=>setNotes(e.target.value)}/></label><button className="primary" disabled={busy||!downloadConfig}>{busy?'جارٍ المعالجة...':(appStatus==='draft'?'حفظ المصدر دون فحص':'اعتماد ونشر دون فحص')}</button></form>}
+    {status==='loading'?<p role="status">جارٍ تحميل المصادر...</p>:status==='error'?<button className="secondary" onClick={load}>تعذر تحميل المصادر — إعادة المحاولة</button>:rows.length?rows.map(s=><div className="review-row" key={s.id}><div><strong>{s.label&&<>{s.label} · </>}{platformNames[s.platform]} · {s.version_name||'بدون إصدار'}</strong><small>{s.source_type==='hosted_file'?(isR2Path(s.storage_path)?'ملف APK · R2':'ملف APK · Supabase'):'رابط خارجي'} · {({pending:'قيد المراجعة',published:'منشور',rejected:'مرفوض',archived:'مؤرشف'})[s.status]||s.status}{s.storage_deleted_at?' · حُذف الملف وبقي سجل الإصدار':''}{s.apk_size_bytes?' · '+formatApkSize(s.apk_size_bytes):''}{s.apk_package_name&&<> · <bdi>{s.apk_package_name}</bdi></>}</small></div><div className="review-actions">{editingLabel?.id===s.id?<><label>اسم المصدر<input maxLength={120} disabled={busy} value={editingLabel.value} onChange={e=>setEditingLabel({id:s.id,value:e.target.value})}/></label><button type="button" disabled={busy} onClick={()=>saveLabel(s)}>حفظ الاسم</button><button type="button" disabled={busy} onClick={()=>setEditingLabel(null)}>إلغاء</button></>:<button type="button" disabled={busy} onClick={()=>setEditingLabel({id:s.id,value:s.label||''})}>تعديل اسم المصدر</button>}{['published','draft'].includes(appStatus)&&['pending','rejected'].includes(s.status)&&<button className="approve" disabled={busy||!downloadConfig} onClick={()=>review(s)}>اعتماد ونشر دون فحص</button>}{s.status==='published'&&<button className="reject" disabled={busy} onClick={()=>review(s,'rejected')}>إيقاف المصدر</button>}{s.source_type==='hosted_file'&&s.status!=='published'&&!s.storage_deleted_at&&<button className="reject" disabled={busy||!downloadConfig} onClick={()=>remove(s)}>حذف الملف نهائياً</button>}</div></div>):<p>لا توجد مصادر تنزيل مسجلة.</p>}
+    {['published','draft'].includes(appStatus)&&<form className="form inline-form" onSubmit={add}><label>اسم مصدر التنزيل (اختياري)<input maxLength={120} value={label} onChange={e=>setLabel(e.target.value)}/></label><label>رقم الإصدار<input value={version} onChange={e=>setVersion(e.target.value)}/></label><label>رفع ملف APK<input key={fileKey} type="file" accept=".apk,application/vnd.android.package-archive" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>{file&&<ApkMetadataPanel file={file} mode="release" onResult={setApkMetadata} onApply={(data,selected)=>{if(selected.includes('versionName'))setVersion(data.versionName)}} busy={busy}/>}<label>أو رابط APK مباشر<input type="url" value={url} onChange={e=>setUrl(e.target.value)}/></label><label>ملاحظات الإصدار<textarea value={notes} onChange={e=>setNotes(e.target.value)}/></label><button className="primary" disabled={busy||!downloadConfig||metadataPending}>{busy?'جارٍ المعالجة...':(appStatus==='draft'?'حفظ المصدر دون فحص':'اعتماد ونشر دون فحص')}</button></form>}
     {busy&&progress!==null&&<div role="status">رفع APK: {progress}% <progress max={100} value={progress}/></div>}{message&&<p role="status" className="message">{message}</p>}
   </section>
 }

@@ -4,8 +4,8 @@ import { safeExternalUrl } from '../features/marketplaceHelpers.js'
 
 const labels={name:'اسم التطبيق',tagline:'الوصف المختصر',description:'الوصف الكامل',original_developer_name:'المطور',icon:'الأيقونة',screenshots:'لقطات الشاشة',store_link:'رابط المتجر الرسمي',package_id:'استخدام معرّف الحزمة لاقتراح رابط التطبيق'}
 
-export function NewAppStoreImport({client,onApply,busy,onBusyChange}){
-  const [url,setUrl]=useState('')
+export function NewAppStoreImport({client,onApply,busy,onBusyChange,initialUrl=''}){
+  const [url,setUrl]=useState(initialUrl)
   const [candidate,setCandidate]=useState(null)
   const [selected,setSelected]=useState([])
   const [loading,setLoading]=useState(false)

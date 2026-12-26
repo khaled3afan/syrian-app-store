@@ -12,7 +12,7 @@ select
   (select count(*) from public.app_download_sources where source_type='hosted_file' and status='archived') as archived_hosted,
   (select count(*) from information_schema.columns where table_schema='public' and
     ((table_name='apps' and column_name in ('primary_download_key','icon_original_url'))
-    or (table_name='app_download_sources' and column_name='storage_deleted_at')
+    or (table_name='app_download_sources' and column_name in ('storage_deleted_at','apk_size_bytes','apk_package_name','apk_version_name','apk_version_code','apk_min_sdk'))
     or (table_name='app_screenshots' and column_name='original_url'))) as v2_columns,
   (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='private' and p.proname='is_current_user_admin') as admin_helper,

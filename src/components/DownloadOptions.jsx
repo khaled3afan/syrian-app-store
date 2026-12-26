@@ -1,3 +1,4 @@
+import {formatApkSize} from '../features/apkMetadata.js'
 import {Download,Globe,Smartphone,ExternalLink} from 'lucide-react'
 import {downloadGroups} from '../features/downloadOptions.js'
 import {PlatformPreferenceSelect} from './PlatformPreference.jsx'
@@ -8,7 +9,7 @@ export function DownloadOptions({app,preference,device,openDownload,onPlatformCh
   const deviceFilter=preference==='auto'&&['android','ios'].includes(device)
   const renderGroup=group=><div className="download-platform" key={group.platform}>
     <div className="download-platform-title">{group.platform==='web'?<Globe size={20}/>:<Smartphone size={20}/>}<b>{group.platform==='ios'?'iPhone وiPad':platformNames[group.platform]}</b>{deviceFilter&&group.platform===device&&<span className="download-match">مناسب لجهازك</span>}</div>
-    <div className="platform-links">{group.options.map((option,i)=><button key={option.source?.id||option.url||i} className={i===0?'primary':'secondary'} onClick={()=>openDownload(app,group.platform,option.source||null,option.url)}>{option.kind==='apk'?<Download size={16}/>:<ExternalLink size={16}/>} {option.label}{option.version?' · إصدار '+option.version:''}</button>)}</div>
+    <div className="platform-links">{group.options.map((option,i)=><button key={option.source?.id||option.url||i} className={i===0?'primary':'secondary'} onClick={()=>openDownload(app,group.platform,option.source||null,option.url)}>{option.kind==='apk'?<Download size={16}/>:<ExternalLink size={16}/>} {option.label}{option.version?' · إصدار '+option.version:''}{option.kind==='apk'&&option.source?.apk_size_bytes?' · '+formatApkSize(option.source.apk_size_bytes):''}</button>)}</div>
   </div>
   return <section id="download-options" className="platform-downloads">
     <h2>خيارات التنزيل</h2>

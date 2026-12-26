@@ -37,7 +37,7 @@ pg createdb -U postgres "$restored"
 pg pg_restore -U postgres -d "$restored" --exit-on-error < "$dump"
 test "$(catalog_digest "$restored")" = "$digest"
 echo 'Synthetic pre-v2 backup restored and matched'
-for path in v2_download_sources v2_image_media; do
+for path in v2_download_sources v2_image_media v2_apk_metadata; do
   sql "$restored" < "supabase/$path.sql"
 done
 sql "$restored" < supabase/tests/isolated/v2_assertions.sql

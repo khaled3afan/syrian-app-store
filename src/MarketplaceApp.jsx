@@ -1,3 +1,5 @@
+import {ApkMetadataPanel} from './components/ApkMetadataPanel.jsx'
+import {apkMetadataFields,applyApkDraft,ensureApkMetadataSchema} from './features/apkMetadata.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
@@ -118,6 +120,7 @@ export default function App() {
   const [loginOpen,setLoginOpen] = useState(false)
   const [devForm,setDevForm] = useState({full_name:'',organization_name:'',phone:'',whatsapp:'',website_url:'',description:''})
   const [form,setForm] = useState(blankForm)
+  const [apkMetadata,setApkMetadata]=useState(null)
   const [newAppMode,setNewAppMode]=useState('manual')
   const [newAppImporting,setNewAppImporting]=useState(false)
   const [newAppFormKey,setNewAppFormKey]=useState(0)
@@ -147,6 +150,7 @@ export default function App() {
   const authEventVersion = useRef(0)
 
   const isAdmin = profile?.role === 'admin'
+  const apkMetadataPending=isAdmin&&!!form.apk_file&&(apkMetadata?.file!==form.apk_file||apkMetadata.pending)
   const isApprovedDeveloper = developer?.status === 'approved'
   const categoriesView = categories.length ? categories : defaults.map(x=>({name_ar:x[0],slug:x[1],icon:x[2]}))
 
@@ -432,7 +436,7 @@ export default function App() {
   }
 
   async function submitApp(e) {
-    e.preventDefault();if(submitLock.current||newAppImporting)return;setMessage('')
+    e.preventDefault();if(submitLock.current||newAppImporting||apkMetadataPending)return;setMessage('')
     if(!session?.user||(!isAdmin&&!isApprovedDeveloper)){setMessage('يلزم حساب مدير أو مطور معتمد.');return}
     if(!appNameKey(form.name)){setMessage('أدخل اسم التطبيق.');return}
     if(form.apk_file&&form.apk_url.trim()){setMessage('اختر ملف APK أو رابط APK، وليس كليهما.');return}
@@ -456,6 +460,7 @@ export default function App() {
     if(!isAdmin&&!isApprovedDeveloper){setMessage('يجب اعتماد حساب المطور أولاً.');return}
     const mediaPending=isAdmin&&imageWorkPending(form)
     if(mediaPending)await ensureImageSchema(supabase)
+    if(isAdmin&&form.apk_file)await ensureApkMetadataSchema(supabase)
     const status=isAdmin?'published':'pending'
     const appPayload={
       name:form.name.trim(),slug:isAdmin?newAppSlug:slug(form.name)+'-'+Math.random().toString(36).slice(2,7),
@@ -502,7 +507,7 @@ export default function App() {
       let path
       try{path=await uploadApk(supabase,created.id,form.apk_file,{onProgress:setApkUploadProgress})}
       catch(error){setMessage('تم حفظ التطبيق، لكن تعذر رفع APK. أعد رفعه من مصادر التنزيل: '+error.message);return}
-      sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
+      sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,...(isAdmin?apkMetadataFields(form.apk_file,apkMetadata?.file===form.apk_file?apkMetadata.data:null):{}),version_name:form.version_name.trim()||(isAdmin&&apkMetadata?.file===form.apk_file?apkMetadata.data?.versionName:null)||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     }
     if(sources.length){
       const {error:sourceError}=await supabase.from('app_download_sources').insert(sources)
@@ -1001,10 +1006,12 @@ export default function App() {
       <button className="primary">إرسال طلب الاعتماد</button>{message&&<p className="message">{message}</p>}</form>}</main>}
 
     {route==='submit'&&<main className="inner narrow"><div className="page-title"><small>{isAdmin?'إدارة التطبيقات':'بوابة المطورين'}</small><h1>{isAdmin?'إضافة تطبيق إدارياً':'إرسال تطبيق للمراجعة'}</h1><p>يمكن اختيار Android وApple والويب معاً. يمكن إضافة رابط المتجر وملف APK في الوقت نفسه.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button></div>:!isAdmin&&!isApprovedDeveloper?<div className="panel"><b>حساب مطور معتمد مطلوب</b><a className="primary" href="#/developer">طلب اعتماد مطور</a></div>:<form className="panel form" onSubmit={submitApp}>
-      {isAdmin&&<><div className="new-app-method" role="group" aria-label="طريقة إضافة التطبيق"><button type="button" className={newAppMode==='manual'?'active':''} disabled={submitBusy||newAppImporting} onClick={()=>setNewAppMode('manual')}>إدخال يدوي</button><button type="button" className={newAppMode==='store'?'active':''} disabled={submitBusy||newAppImporting} onClick={()=>setNewAppMode('store')}>استيراد من متجر</button></div>
-      {newAppMode==='store'&&<NewAppStoreImport key={session.user.id+':'+newAppFormKey} client={supabase} busy={submitBusy} onBusyChange={setNewAppImporting} onApply={(data,selected,url)=>setForm(old=>mergeNewAppStoreDraft(old,data,selected,url))}/>}</>}
+      {isAdmin&&<><div className="new-app-method" role="group" aria-label="طريقة إضافة التطبيق"><button type="button" className={newAppMode==='manual'?'active':''} disabled={submitBusy||newAppImporting} onClick={()=>setNewAppMode('manual')}>إدخال يدوي</button><button type="button" className={newAppMode==='store'?'active':''} disabled={submitBusy||newAppImporting} onClick={()=>setNewAppMode('store')}>استيراد من متجر</button><button type="button" className={newAppMode==='apk'?'active':''} disabled={submitBusy||newAppImporting} onClick={()=>setNewAppMode('apk')}>استخراج من APK</button></div>
+      {newAppMode==='store'&&<NewAppStoreImport key={session.user.id+':'+newAppFormKey} client={supabase} initialUrl={form.package_id?'https://play.google.com/store/apps/details?id='+encodeURIComponent(form.package_id):''} busy={submitBusy} onBusyChange={setNewAppImporting} onApply={(data,selected,url)=>setForm(old=>mergeNewAppStoreDraft(old,data,selected,url))}/>}</>}
       <fieldset className="app-editor-fields" disabled={submitBusy||newAppImporting}>
 
+      {isAdmin&&newAppMode==='apk'&&<label>اختر ملف APK<input type="file" accept=".apk,application/vnd.android.package-archive" onChange={e=>{const file=e.target.files?.[0]||null;setForm(old=>({...old,apk_file:file,platforms:{...old.platforms,android:{...old.platforms.android,enabled:true}}}))}}/></label>}
+      {isAdmin&&form.apk_file&&<><ApkMetadataPanel file={form.apk_file} onResult={setApkMetadata} onApply={(data,selected)=>setForm(old=>applyApkDraft(old,data,selected))} busy={submitBusy}/><div className="review-actions"><button type="button" className="secondary" disabled={submitBusy} onClick={()=>setForm(old=>({...old,apk_file:null}))}>إزالة ملف APK المحدد</button>{form.package_id&&newAppMode!=='store'&&<button type="button" className="secondary" disabled={submitBusy} onClick={()=>setNewAppMode('store')}>استكمال البيانات من Google Play</button>}</div></>}
       <label>اسم التطبيق<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
       {isAdmin&&<div className="new-app-slug"><label>معرّف رابط التطبيق<input dir="ltr" value={newAppSlug} onChange={e=>setForm({...form,slug_override:e.target.value.toLowerCase()})} placeholder="com.example.app"/></label><small dir="ltr">#/app/{newAppSlug||'…'}</small>{form.slug_override!==null&&<button type="button" className="secondary" onClick={()=>setForm({...form,slug_override:null})}>استخدام المعرّف التلقائي</button>}</div>}
       <label>وصف مختصر<input value={form.tagline} onChange={e=>setForm({...form,tagline:e.target.value})}/></label>
@@ -1017,13 +1024,13 @@ export default function App() {
       <div className="platform-picker"><b>المنصات المتاحة</b><p>اختر منصة واحدة أو أكثر، وستظهر حقولها.</p>
         {Object.keys(platformNames).map(platform=><label className="platform-check" key={platform}><input type="checkbox" checked={form.platforms[platform].enabled} onChange={e=>setForm({...form,platforms:{...form.platforms,[platform]:{...form.platforms[platform],enabled:e.target.checked}}})}/><span>{platformNames[platform]}</span></label>)}
       </div>
-      {form.platforms.android.enabled&&<div className="platform-form"><h3>Android</h3><label>رابط Google Play<input type="url" placeholder="https://play.google.com/store/apps/..." value={form.platforms.android.store_url} onChange={e=>setForm({...form,platforms:{...form.platforms,android:{...form.platforms.android,store_url:e.target.value}}})}/></label><label>رابط APK خارجي (اختياري)<input type="url" placeholder="رابط تنزيل مباشر" value={form.apk_url} onChange={e=>setForm({...form,apk_url:e.target.value})}/></label><label>أو رفع ملف APK<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setForm({...form,apk_file:e.target.files?.[0]||null})}/></label>{form.apk_file&&<small>الملف المحدد: {form.apk_file.name}</small>}<div className="form-row"><label>رقم الإصدار<input value={form.version_name} onChange={e=>setForm({...form,version_name:e.target.value})}/></label><label>ملاحظات الإصدار<input value={form.release_notes} onChange={e=>setForm({...form,release_notes:e.target.value})}/></label></div></div>}
+      {form.platforms.android.enabled&&<div className="platform-form"><h3>Android</h3><label>رابط Google Play<input type="url" placeholder="https://play.google.com/store/apps/..." value={form.platforms.android.store_url} onChange={e=>setForm({...form,platforms:{...form.platforms,android:{...form.platforms.android,store_url:e.target.value}}})}/></label><label>رابط APK خارجي (اختياري)<input type="url" placeholder="رابط تنزيل مباشر" value={form.apk_url} onChange={e=>setForm({...form,apk_url:e.target.value})}/></label>{!(isAdmin&&newAppMode==='apk')&&<label>أو رفع ملف APK<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setForm({...form,apk_file:e.target.files?.[0]||null})}/></label>}{form.apk_file&&<small>الملف المحدد: {form.apk_file.name}</small>}<div className="form-row"><label>رقم الإصدار<input value={form.version_name} onChange={e=>setForm({...form,version_name:e.target.value})}/></label><label>ملاحظات الإصدار<input value={form.release_notes} onChange={e=>setForm({...form,release_notes:e.target.value})}/></label></div></div>}
       {form.platforms.ios.enabled&&<div className="platform-form"><h3>Apple / iOS</h3><label>رابط App Store<input required type="url" placeholder="https://apps.apple.com/..." value={form.platforms.ios.store_url} onChange={e=>setForm({...form,platforms:{...form.platforms,ios:{...form.platforms.ios,store_url:e.target.value}}})}/></label></div>}
       {form.platforms.web.enabled&&<div className="platform-form"><h3>موقع الويب</h3><label>رابط الموقع<input required type="url" placeholder="https://example.com" value={form.platforms.web.website_url} onChange={e=>setForm({...form,platforms:{...form.platforms,web:{...form.platforms.web,website_url:e.target.value}}})}/></label></div>}
       </fieldset>
       {isAdmin&&<AdminDraftPreview draft={form} platformNames={platformNames}/>}
       <div className="notice">{isAdmin?'سيتم نشر التطبيق مباشرة من حساب الإدارة.':'لن يظهر التطبيق للزوار حتى تراجعه الإدارة وتوافق عليه.'} يمكن الجمع بين رابط المتجر وملف APK. {isAdmin?'ينشر الملف دون فحص.':'يبقى الملف بانتظار اعتماد الإدارة.'}</div>
-      {submitBusy&&apkUploadProgress!==null&&<div role="status">رفع APK: {apkUploadProgress}% <progress max={100} value={apkUploadProgress}/></div>}<button className="primary" disabled={submitBusy||newAppImporting}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
+      {submitBusy&&apkUploadProgress!==null&&<div role="status">رفع APK: {apkUploadProgress}% <progress max={100} value={apkUploadProgress}/></div>}<button className="primary" disabled={submitBusy||newAppImporting||apkMetadataPending}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
     {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} updates={updates} message={message}/>}

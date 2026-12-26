@@ -37,6 +37,18 @@ begin
   exception when raise_exception then denied:=true; end;
   if not denied then raise exception 'archived source was revived'; end if;
   update public.app_download_sources set storage_deleted_at=now() where id=old_source;
+  update public.app_download_sources set apk_size_bytes=123456,apk_package_name='org.example.fixture',apk_version_name='2.5',apk_version_code='25',apk_min_sdk='23' where id=next_source;
+  if not exists(select 1 from public.app_download_sources where id=next_source and apk_size_bytes=123456 and apk_package_name='org.example.fixture') then raise exception 'metadata not persisted'; end if;
+  denied:=false;
+  begin
+    update public.app_download_sources set apk_size_bytes=200000001 where id=next_source;
+  exception when check_violation then denied:=true; end;
+  if not denied then raise exception 'oversized metadata accepted'; end if;
+  denied:=false;
+  begin
+    insert into public.app_download_sources(app_id,platform,source_type,external_url,created_by,status,apk_size_bytes) values(app,'android','external_file','https://example.invalid/file.apk',admin,'published',100);
+  exception when check_violation then denied:=true; end;
+  if not denied then raise exception 'hosted metadata added to external source'; end if;
   -- Non-admins cannot publish or see archived hosted history, even the actual owner.
   foreach dev in array array[dev,regular] loop
     perform set_config('request.jwt.claim.sub',dev::text,true);

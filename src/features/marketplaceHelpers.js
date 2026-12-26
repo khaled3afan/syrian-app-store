@@ -6,7 +6,7 @@ export const defaults = [
 export const platformNames = { android:'Android', ios:'Apple', web:'موقع ويب' }
 export const blankForm = () => ({
   name:'', tagline:'', description:'', category_id:'', category_ids:[], icon_url:'', website_url:'',
-  original_developer_name:'', screenshots_text:'', slug_override:null, package_id:'', version_name:'1.0', release_notes:'', apk_url:'', apk_file:null,
+  original_developer_name:'', screenshots_text:'', slug_override:null, package_id:'', version_name:'', release_notes:'', apk_url:'', apk_file:null,
   platforms:{
     android:{enabled:true,store_url:''},
     ios:{enabled:false,store_url:''},

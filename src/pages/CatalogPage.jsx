@@ -1,3 +1,4 @@
+import {categoryLabel} from '../features/categoryHierarchy.js'
 import {useEffect,useMemo,useState} from 'react'
 import {Search,SlidersHorizontal,Heart} from 'lucide-react'
 import {AppCard} from '../components/AppCards.jsx'
@@ -13,7 +14,7 @@ export function CatalogPage({title='جميع التطبيقات',description,tit
   const scoped=!!scopeInfo.label
   const effectiveCategory=scopeInfo.showCategory&&scopeInfo.categories.some(c=>c.slug===category)?category:'all'
   const effectivePlatform=lockPlatform?'web':platform
-  const results=useMemo(()=>filterCatalogApps(apps,{query,category:effectiveCategory,platform:effectivePlatform,device,sort,counts}),[apps,query,effectiveCategory,effectivePlatform,device,sort,counts])
+  const results=useMemo(()=>filterCatalogApps(apps,{query,category:effectiveCategory,platform:effectivePlatform,device,sort,counts,categories}),[apps,query,effectiveCategory,effectivePlatform,device,sort,counts,categories])
   useEffect(()=>{onStateChange?.({query,category,sort,limit})},[query,category,sort,limit,onStateChange])
   const directory=showDirectory&&scopeInfo.showDirectory&&query.trim().length>=2?searchCatalog(query,apps,categories,developers,{includeApps:false}):[]
   const reset=()=>{setQuery('');setCategory('all');if(!lockPlatform)onPlatformChange('auto');setSort(initialSort);setLimit(24)}
@@ -24,7 +25,7 @@ export function CatalogPage({title='جميع التطبيقات',description,tit
       {scoped&&<div className="catalog-scope"><strong>البحث داخل {scopeInfo.label}</strong><a href={browsePath(query)} onClick={()=>onGlobalSearch?.(browsePath(query))}>البحث في كامل المتجر ←</a></div>}
       <label className="catalog-search"><Search size={20} aria-hidden="true"/><input type="search" value={query} placeholder={scoped?'ابحث داخل '+scopeInfo.label+'…':'اسم التطبيق أو الخدمة...'} aria-label={scoped?'بحث داخل '+scopeInfo.label:'بحث في جميع التطبيقات'} onChange={e=>{setQuery(e.target.value);setLimit(24)}}/></label>
       <div className={'catalog-filters'+(scoped?' scoped-filters':'')}>
-        {scopeInfo.showCategory&&<label><span>التصنيف</span><select value={effectiveCategory} onChange={e=>{setCategory(e.target.value);setLimit(24)}}><option value="all">{scoped?'كل التصنيفات المتاحة':'كل التصنيفات'}</option>{scopeInfo.categories.map(c=><option key={c.slug} value={c.slug}>{c.name_ar}</option>)}</select></label>}
+        {scopeInfo.showCategory&&<label><span>التصنيف</span><select value={effectiveCategory} onChange={e=>{setCategory(e.target.value);setLimit(24)}}><option value="all">{scoped?'كل التصنيفات المتاحة':'كل التصنيفات'}</option>{scopeInfo.categories.map(c=><option key={c.slug} value={c.slug}>{categoryLabel(c,categories)}</option>)}</select></label>}
         {!lockPlatform&&scopeInfo.showPlatform&&<PlatformPreferenceSelect preference={effectivePlatform} device={device} onChange={value=>{onPlatformChange(value);setLimit(24)}} />}
         <label><span>الترتيب</span><select value={sort} onChange={e=>{setSort(e.target.value);setLimit(24)}}><option value="relevance">الأكثر صلة</option><option value="new">الأحدث</option><option value="name">حسب الاسم</option><option value="popular">نقرات التنزيل</option></select></label>
       </div>

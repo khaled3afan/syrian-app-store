@@ -1,3 +1,4 @@
+import {categoryMatches} from './categoryHierarchy.js'
 import { normalize, publicName } from './marketplaceHelpers.js'
 import { platformMatches } from './devicePlatform.js'
 
@@ -5,7 +6,7 @@ export function searchCatalog(query, apps, categoriesView, developers, {includeA
     const q=normalize(query)
     if (q.length<2) return []
     const results=[]
-    if(includeApps)filterCatalogApps(apps,{query}).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
+    if(includeApps)filterCatalogApps(apps,{query,categories:categoriesView}).slice(0,6).forEach(a=>results.push({type:'app',title:a.name,subtitle:a.category?.name_ar||'تطبيق',href:'#/app/'+encodeURIComponent(a.slug),icon:'▣'}))
     categoriesView.filter(c=>normalize(c.name_ar).includes(q)).slice(0,3).forEach(c=>results.push({type:'category',title:c.name_ar,subtitle:'تصنيف',href:'#/category/'+c.slug,icon:c.icon||'▦'}))
     developers.filter(d=>normalize(publicName(d)).includes(q)).slice(0,3).forEach(d=>results.push({type:'developer',title:publicName(d),subtitle:'مطور تطبيقات',href:'#/developer-profile/'+d.id,icon:'♙'}))
     if (normalize('متجر تطبيقات سوريا').includes(q) && apps.some(a=>a.listing_source==='admin')) results.push({type:'publisher',title:'متجر تطبيقات سوريا',subtitle:'الناشر · تطبيقات أضافتها الإدارة',href:'#/publisher',icon:'▦'})
@@ -27,13 +28,13 @@ export function buildHomeSections(apps, categoriesView, popularApps, newApps, tr
 }
 
 // Search each word across the public catalog; prioritize a close name match.
-export function filterCatalogApps(apps, {query='',category='all',platform='all',device='all',sort='relevance',counts={}} = {}) {
+export function filterCatalogApps(apps, {query='',category='all',platform='all',device='all',sort='relevance',counts={},categories=[]} = {}) {
     const q=normalize(query), words=q.split(/\s+/).filter(Boolean)
     const matches=(field,word)=>field.includes(word)||(word.startsWith('ال')&&word.length>=5&&field.includes(word.slice(2)))
     const ranked=apps.filter(a=>{
-        if(category!=='all' && a.category?.slug!==category && !a.categories?.some(c=>c.slug===category))return false
+        if(category!=='all' && !categoryMatches(a,category,categories))return false
         if(!platformMatches(appPlatforms(a),platform,device))return false
-        const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar)].map(normalize)
+        const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar),...categories.filter(c=>categoryMatches(a,c.slug,categories)).map(c=>c.name_ar)].map(normalize)
         return words.every(word=>fields.some(f=>matches(f,word)))
     }).map((app,index)=>{
         const name=normalize(app.name)
@@ -68,6 +69,6 @@ export function catalogSearchScope(scope, apps, categories) {
     const labels={category:'هذا التصنيف',group:'هذه المجموعة',section:'هذا القسم',web:'خدمات الويب',publisher:'تطبيقات هذا الناشر'}
     const label=labels[scope]||''
     if(!label)return {label:'',categories,showCategory:true,showPlatform:true,showDirectory:true}
-    const available=categories.filter(c=>apps.some(a=>a.category?.slug===c.slug||a.categories?.some(x=>x.slug===c.slug)))
+    const available=categories.filter(c=>apps.some(a=>categoryMatches(a,c.slug,categories)))
     return {label,categories:available,showCategory:scope!=='category'&&available.length>1,showPlatform:scope!=='web',showDirectory:false}
 }

@@ -1,3 +1,4 @@
+import {ShareControls} from '../components/QuickAppPreview.jsx'
 import {rootCategories,childCategories} from '../features/categoryHierarchy.js'
 import {Globe,ExternalLink,MonitorSmartphone,Heart} from 'lucide-react'
 import {isWebOnly} from '../features/homeLayout.js'
@@ -44,6 +45,7 @@ export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,
       <div className="detail-actions">{!webOnly&&(buildDownloadOptions(detail).length>0||(detail.app_versions||[]).some(v=>v.status==='published'&&safeExternalUrl(v.external_url)))&&<button className="primary detail-install" onClick={()=>main?openDownload(detail,main.platform,main.source||null,main.url):document.getElementById('download-options')?.scrollIntoView({block:'start',behavior:'smooth'})}>{main?.label||'خيارات التنزيل ↓'}</button>}{isAdmin&&<button className="approve" onClick={()=>openAdminEdit(detail)}>✎ {webOnly?'تعديل الموقع':'تعديل التطبيق'}</button>}<button className={'secondary favorite-toggle'+(favorites.includes(detail.id)?' saved':'')} aria-pressed={favorites.includes(detail.id)} disabled={signedIn&&(favoriteState.status!=='ready'||favoriteState.pending.includes(detail.id))} onClick={()=>toggleFavorite(detail.id)}><Heart size={18} fill={favorites.includes(detail.id)?'currentColor':'none'}/>{favorites.includes(detail.id)?'في المفضلة':'أضف للمفضلة'}</button><ReportForm key={detail.id} canReport={canReport} requestLogin={requestLogin} onReport={(reason,details)=>reportApp(detail.id,reason,details)}/></div>
       {signedIn&&favoriteState.status==='error'&&<p className="notice" role="alert">{favoriteState.error} <button className="secondary" onClick={favoriteState.reload}>إعادة المحاولة</button></p>}
       {signedIn&&favoriteState.mutationError&&<p className="notice" role="alert">{favoriteState.mutationError}</p>}
+      <ShareControls key={detail.id} app={detail}/>
       <div className="detail-facts">{(webOnly?[]:detail.app_platforms||[]).filter(p=>platformMatches([p.platform],platform,device)).map(p=><span key={p.id}>{platformNames[p.platform]}</span>)}{(detail.app_tags||[]).map((x,i)=>x.tag&&<span className="detail-tag" key={i}>{x.tag.name}</span>)}</div>
       {isAdmin&&!webOnly&&(detail.app_download_sources||[]).some(s=>s.source_type==='hosted_file'&&s.status!=='published')&&<p className="notice" role="status">يوجد ملف APK غير منشور لهذا التطبيق. راجع حالته من الإدارة ← التطبيقات ← ملفات ومصادر التنزيل. لن يظهر للزوار قبل الاعتماد.</p>}
       {!webOnly&&<><DownloadOptions app={detail} preference={platform} device={device} openDownload={openDownload} onPlatformChange={onPlatformChange}/>
@@ -55,7 +57,7 @@ export function AppDetailPage({detail,backHref="#/browse",isAdmin,openAdminEdit,
       {message&&<p className="message" role="status">{message}</p>}
       <div className="notice">{webOnly?'أنت تنتقل إلى موقع خارجي. تحقق من عنوان الموقع قبل إدخال بياناتك الشخصية.':'مصادر التنزيل منشورة بموافقة الإدارة؛ لا يعني النشر أن الملف مفحوص أو آمن. تحقق من الناشر والمصدر الرسمي قبل التثبيت.'}</div>
     </article>
-    {relatedApps.length>0&&<AppSection title={webOnly?'خدمات وتطبيقات مشابهة':'تطبيقات مشابهة'} subtitle="من التصنيف نفسه" items={relatedApps} preference={platform} device={device}/>}
+    {relatedApps.length>0&&<AppSection title={webOnly?'خدمات وتطبيقات مشابهة':'تطبيقات مشابهة'} subtitle="بحسب المجال واختيارات الإدارة" items={relatedApps} preference={platform} device={device}/>}
     {detailPromoted.length>0&&<AppSection title="تطبيقات ننصحك بها" subtitle="ترشيحات إدارة المتجر" items={detailPromoted} preference={platform} device={device}/>}
     </>:<div className="empty" role="status">{loading?'جارٍ تحميل تفاصيل التطبيق...':error?'تعذر تحميل التطبيق.':'التطبيق غير موجود أو غير متاح حالياً.'}{!loading&&<><a className="secondary" href="#/browse">استكشف التطبيقات</a>{error&&<button className="secondary" onClick={onRetry}>إعادة المحاولة</button>}</>}</div>}</main>
 }

@@ -1,3 +1,4 @@
+import {QuickCard} from '../components/QuickAppPreview.jsx'
 import {rootCategories} from '../features/categoryHierarchy.js'
 import {ArrowLeft,ArrowUpLeft,Landmark,Wallet,ShoppingBag,Car,GraduationCap,Newspaper,Smartphone,Globe,Wrench,Gamepad2,HeartPulse,Plane,Grid2X2,LayoutGrid,Star} from 'lucide-react'
 import {AppIcon} from '../components/AppIcon.jsx'
@@ -10,7 +11,7 @@ const appHref=app=>'#/app/'+encodeURIComponent(app.slug)
 function SectionHeading({title,href,description}){
   return <header className="home-section-heading"><div><h2>{title}</h2>{description&&<p>{description}</p>}</div>{href&&<a href={href}>عرض الكل <ArrowLeft size={16}/></a>}</header>
 }
-function MiniApp({app}){return <a className="home-mini-app" href={appHref(app)}><AppIcon key={app.icon_url||app.id} name={app.name} url={app.icon_url}/><b>{app.name}</b><small>{app.tagline||app.category?.name_ar||'تطبيق سوري'}</small></a>}
+function MiniApp({app}){return <QuickCard app={app} mini><a className="home-mini-app" href={appHref(app)}><AppIcon key={app.icon_url||app.id} name={app.name} url={app.icon_url}/><b>{app.name}</b><small>{app.tagline||app.category?.name_ar||'تطبيق سوري'}</small></a></QuickCard>}
 
 function SectionItems({items,layout,platform,device}){
   if(layout==='ranked')return <div className="home-ranked">{items.map((a,i)=><div className="home-rank-row" key={a.id}><span className="home-rank">{i+1}</span><AppCard app={a} preference={platform} device={device}/></div>)}</div>

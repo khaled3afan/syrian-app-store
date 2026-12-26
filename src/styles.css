@@ -1106,3 +1106,74 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .catalog-import-list label{display:flex;align-items:center;gap:10px;border:1px solid var(--line,#dce8df);border-radius:8px;padding:9px}
 .catalog-import-list input{width:auto}
 .catalog-preview{display:grid;gap:8px;max-height:460px;overflow:auto}
+
+/* Visitor search and preview: keep the card link and preview control separate. */
+.app-search-wrap{position:relative;width:100%;max-width:none;margin:0}
+.app-search-wrap .search-results{z-index:20}
+.app-search-wrap .search-results [role=option]{display:flex;align-items:center;gap:10px}
+.app-search-wrap .search-results [role=option][aria-selected=true]{background:#e4f2e8}
+.app-search-wrap .search-results .app-icon{width:34px;height:34px;border-radius:9px;font-size:12px}
+.app-search-wrap .all-search-results{display:block;text-align:start;width:100%;border:0;background:transparent;padding:12px;font:inherit}
+.catalog-controls .app-search-wrap .catalog-search{margin:0;min-width:0}
+.quick-card-wrap{min-width:0;position:relative;flex:1;display:flex}
+.quick-card-wrap>.app-card,.quick-card-wrap>.home-mini-app{width:100%;flex:1;min-width:0;padding-inline-end:49px}
+.quick-card-wrap>.app-card .arrow{display:none}
+.quick-card-button{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;border-radius:10px;background:transparent;color:#3d7257}
+.quick-card-button:hover,.quick-card-button:focus-visible{background:#e2f0e6}
+.quick-card-wrap.mini>.home-mini-app{padding-inline-end:12px}
+.quick-card-wrap.mini .quick-card-button{top:4px;transform:none;inset-inline-end:4px}
+.quick-card-wrap.mini{scroll-snap-align:start}
+.quick-card-wrap.mini .app-icon{max-width:calc(100% - 27px)}
+.home-rank-row .quick-card-wrap>.app-card{padding-inline-end:44px}
+.share-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-block:10px}
+.share-controls .secondary{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+.share-controls small{flex-basis:100%}
+.share-fallback{display:grid;gap:5px;flex-basis:100%}
+.share-fallback input{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px;font-size:14px}
+.app-quick-dialog{width:min(510px,calc(100% - 24px));max-height:calc(100dvh - 32px);border:1px solid var(--line);border-radius:22px;padding:0;background:#fff;color:#20342b;box-shadow:0 16px 60px #071c1540;overscroll-behavior:contain}
+.app-quick-dialog::backdrop{background:#091912b3}
+.app-quick-content{padding:20px;display:grid;gap:10px}
+.quick-top{display:flex;align-items:center;gap:12px}
+.quick-top>div{flex:1;min-width:0}
+.quick-top h2{font-size:22px;margin:0;overflow-wrap:anywhere}
+.quick-top small{color:var(--muted)}
+.quick-close{align-self:flex-start;min-width:44px;min-height:44px;padding:10px}
+.quick-description{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;margin:0;line-height:1.75}
+.app-quick-content>p{margin:0}
+.quick-full{display:block;text-align:center}
+.related-editor .catalog-import-list{max-height:240px}
+.header-end{display:flex;align-items:center;gap:9px;flex-shrink:0}
+.theme-control{position:relative;flex:none}
+.theme-control summary{list-style:none;cursor:pointer;display:grid;place-items:center;width:42px;height:42px;color:#2d6849;background:#edf5ef;border:1px solid var(--line);border-radius:12px}
+.theme-control summary::-webkit-details-marker{display:none}
+.theme-options{position:absolute;z-index:28;inset-inline-end:0;top:calc(100% + 8px);width:200px;display:grid;gap:8px;border:1px solid var(--line);background:#fff;color:#20342b;border-radius:12px;padding:12px;box-shadow:0 8px 24px #102e2426}
+.theme-options label{display:flex;align-items:center;gap:8px;padding:8px 3px;cursor:pointer}
+@media(max-width:580px){.header-end{gap:5px}.header .theme-control summary{width:40px;height:40px}.header .small-button{padding-inline:9px}.header .brand-logo{width:34px;height:34px;flex-basis:34px}.header .brand b{font-size:13px}.quick-card-button{width:44px;height:44px}.app-quick-dialog{margin:auto auto 12px;max-height:calc(100dvh - 24px);border-radius:22px 22px 14px 14px}.app-quick-content{padding:16px}.home-mini-grid .quick-card-wrap.mini .app-icon{max-width:100%}.quick-card-wrap.mini .quick-card-button{width:34px;height:34px}}
+/* Dark palette: preserve artwork, brand gradients, and status color semantics. */
+:root[data-theme=dark]{color-scheme:dark;color:#e5eee8;background:#12201a;--line:#354b40;--muted:#a6bbae;--green:#347b58;--dark:#101e18;--surface:#1d3026;--subsurface:#243a2e;--accent:#9dd8b1}
+:root[data-theme=dark] :is(.header,.mobile-store-nav,.panel,.detail,.app-card,.home-mini-app,.home-category-link,.home-rank-row,.category,.catalog-controls,.search,.search-results,.catalog-search,.platform-preference.compact,.directory-results a,.catalog-favorite-row,.favorite-row,.favorites-filters,.account-shortcut,.other-platforms,.login-panel,.app-quick-dialog,.theme-options,.admin-tabs button,.app-editor-section,.draft-preview,.app-editor-save,.store-import-field,.developer-tabs button,.install-instructions,.benefits,.empty,.home-editor-section,.home-editor-collection,.category-multi label,.admin-catalog-table,.admin-overview-grid button){background:var(--surface);color:#e5eee8;border-color:var(--line)}
+:root[data-theme=dark] :is(.form input,.form textarea,.form select,.login-panel input,.catalog-filters select,.platform-preference.compact select,.favorites-filters select,.developer-filters input,.developer-filters select,.share-fallback input,.search input,.catalog-search input){background:#15271e;color:#e5eee8;border-color:var(--line)}
+:root[data-theme=dark] :is(.home-intro h1,.home-section-heading h2,.page-title h1,.detail-top h1,.brand b,.app-info b,.home-mini-app b,.description h3,.home-developer h2){color:#e5eee8}
+:root[data-theme=dark] :is(.home-intro p,.home-section-heading p,.home-mini-app small,.description p,.detail-top p,.detail-top small,.page-title p,.panel p,.form label,.review-row small,.review-row p,.favorites-count,.favorites-heading p,.catalog-result-head,.catalog-filters label,.catalog-scope,.gallery-heading>small,.release-notes p,.home-developer p,.home-rank,.back,.empty p,.search-no-results,.home-editor-row label,.theme-options label){color:#b6cabc}
+:root[data-theme=dark] :is(.home-browse-link,.home-section-heading>a,.home-developer>a,.catalog-scope a,.primary-link,.publisher-link,.developer-link,.original-developer,.text-button,.quick-card-button,.search-results .all-search-results,.download-platform-title,.other-platforms summary,.release-notes summary,.section-head>a,.header nav a,.mobile-store-nav a){color:var(--accent)}
+:root[data-theme=dark] :is(.secondary,.theme-control summary,.favorite-remove,.download-platform,.website-browser-bar,.website-browser-bar span,.website-access,.home-developer,.home-feature-placeholder,.account-hero,.home-editor-row,.home-layout-preview span,.notice,.catalog-status,.catalog-skeleton,.developer-banner,.search-results [role=option][aria-selected=true],.quick-card-button:hover,.quick-card-button:focus-visible,.mobile-store-nav .active,.admin-tabs button.active,.developer-tabs button.active,.new-app-method){background:var(--subsurface);color:#d8ecdf;border-color:var(--line)}
+:root[data-theme=dark] :is(.home-feature-cta){color:#173b2b;background:#e1f0e5}
+:root[data-theme=dark] :is(.notice,.message){color:#c1e9c9;background:#223b2b;border-color:#3b6048}
+:root[data-theme=dark] :is(.approve,.verified-publisher,.download-match){background:#274b34;color:#b3e9c3;border-color:#41694b}
+:root[data-theme=dark] :is(.reject,.favorite-toggle.saved,.favorite-remove.saved){background:#492e35;color:#ffc2cf;border-color:#7a505a}
+:root[data-theme=dark] :is(.detail-facts span,.card-platforms span,.detail-tag,.website-type,.web-card-label){background:#263e30;color:#bce1c9;border-color:#42604a}
+:root[data-theme=dark] .home-collection{background:#2e4735;color:#d6ead8}
+:root[data-theme=dark] .theme-sand{background:#453a29;color:#f1d9ad}
+:root[data-theme=dark] .theme-lilac{background:#3d354b;color:#e3d6f4}
+:root[data-theme=dark] .theme-blue{background:#2c424c;color:#cae7f4}
+:root[data-theme=dark] .theme-rose{background:#49333c;color:#f2ced9}
+:root[data-theme=dark] .home-rank-row .app-card,:root[data-theme=dark] .catalog-favorite-row .app-card,:root[data-theme=dark] .favorite-row .app-card{background:transparent;border-color:transparent}
+:root[data-theme=dark] .mobile-store-nav .active svg{color:var(--accent)}
+:root[data-theme=dark] :is(.primary,.small-button,.search button[type=submit]){background:#347b58;color:#fff}
+:root[data-theme=dark] :is(.header nav a.active,.user-actions a,.account-shortcut b,.home-category-link b){color:#d9efe0}
+
+.app-search-wrap .search-results [role=option]{padding:11px 14px;border-bottom:1px solid var(--line)}
+.app-search-wrap .search-results [role=option]>span:not(.app-icon){flex:1;min-width:0;overflow-wrap:anywhere}
+.app-search-wrap .search-results [role=option]:hover{background:#edf5ef}
+:root[data-theme=dark] .app-search-wrap .search-results [role=option]:hover{background:var(--subsurface)}
+:root[data-theme=dark] .header nav a.active{background:var(--subsurface);color:var(--accent)}

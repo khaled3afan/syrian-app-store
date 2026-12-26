@@ -61,7 +61,7 @@ begin
       'id',a.id,'name',a.name,'slug',a.slug,'tagline',a.tagline,'description',a.description,'platform',a.platform,
       'original_developer_name',a.original_developer_name,'status',a.status,'listing_source',a.listing_source,
       'icon_url',a.icon_url,'icon_original_url',a.icon_original_url,'website_url',a.website_url,'privacy_policy_url',a.privacy_policy_url,
-      'is_featured',a.is_featured,'primary_download_key',a.primary_download_key,
+      'is_featured',a.is_featured,'primary_download_key',a.primary_download_key,'related_app_ids',to_jsonb(a)->'related_app_ids',
       'category_slugs',coalesce((select jsonb_agg(c.slug order by (c.id=a.category_id) desc nulls last,c.slug) from public.categories c where c.id=a.category_id or exists(select 1 from public.app_categories l where l.app_id=a.id and l.category_id=c.id)),'[]'::jsonb),
       'tag_ids',coalesce((select jsonb_agg(t.tag_id order by t.tag_id) from public.app_tags t where t.app_id=a.id),'[]'::jsonb),
       'platforms',coalesce((select jsonb_agg(to_jsonb(p) order by p.platform) from (select platform,store_url,website_url from public.app_platforms where app_id=a.id) p),'[]'::jsonb),

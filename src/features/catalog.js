@@ -29,15 +29,16 @@ export function buildHomeSections(apps, categoriesView, popularApps, newApps, tr
 
 // Search each word across the public catalog; prioritize a close name match.
 export function filterCatalogApps(apps, {query='',category='all',platform='all',device='all',sort='relevance',counts={},categories=[]} = {}) {
-    const q=normalize(query), words=q.split(/\s+/).filter(Boolean)
+    const searchText=value=>normalize(String(value||'').normalize('NFKC')).replace(/ـ/g,'').replace(/\s+/g,' ')
+    const q=searchText(query), words=q.split(/\s+/).filter(Boolean)
     const matches=(field,word)=>field.includes(word)||(word.startsWith('ال')&&word.length>=5&&field.includes(word.slice(2)))
     const ranked=apps.filter(a=>{
         if(category!=='all' && !categoryMatches(a,category,categories))return false
         if(!platformMatches(appPlatforms(a),platform,device))return false
-        const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar),...categories.filter(c=>categoryMatches(a,c.slug,categories)).map(c=>c.name_ar)].map(normalize)
+        const fields=[a.name,a.tagline,a.description,a.original_developer_name,a.developer?.full_name,a.developer?.organization_name,a.category?.name_ar,...(a.categories||[]).map(c=>c.name_ar),...categories.filter(c=>categoryMatches(a,c.slug,categories)).map(c=>c.name_ar)].map(searchText)
         return words.every(word=>fields.some(f=>matches(f,word)))
     }).map((app,index)=>{
-        const name=normalize(app.name)
+        const name=searchText(app.name)
         return {app,index,score:!q?0:name===q?4:name.startsWith(q)?3:name.includes(q)?2:words.every(w=>matches(name,w))?1:0}
     })
     ranked.sort((a,b)=>{

@@ -306,9 +306,16 @@ export default function App() {
 
   useEffect(() => { if (isAdmin) refreshAdmin() }, [isAdmin])
   useEffect(() => {
-    const sync = () => setRoute(readAppRoute())
+    const sync = () => {
+      const next=readAppRoute()
+      if(location.hash.startsWith('#/')&&location.pathname!==import.meta.env.BASE_URL){
+        history.replaceState(history.state,'',import.meta.env.BASE_URL+location.search+location.hash)
+      }
+      setRoute(next)
+    }
     window.addEventListener('hashchange',sync)
-    return () => window.removeEventListener('hashchange',sync)
+    window.addEventListener('popstate',sync)
+    return () => {window.removeEventListener('hashchange',sync);window.removeEventListener('popstate',sync)}
   }, [])
   useEffect(() => {
     const authText = location.search + '&' + (location.hash || '')
@@ -427,13 +434,13 @@ export default function App() {
   }
   async function signUp(e) {
     e.preventDefault(); setMessage('')
-    const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{full_name:fullName},emailRedirectTo:location.origin+location.pathname}})
+    const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{full_name:fullName},emailRedirectTo:location.origin+import.meta.env.BASE_URL}})
     setMessage(error?error.message:(data.session?'تم إنشاء الحساب وتسجيل الدخول.':'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.'))
     if(!error && data.session) setLoginOpen(false)
   }
   async function sendRecovery(e) {
     e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} setRecoveryBusy(true)
-    try { const redirectUrl=new URL(location.href); redirectUrl.searchParams.set('auth','reset'); redirectUrl.hash=''; const redirectTo=redirectUrl.toString(); const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}); setMessage(error?'تعذر إرسال رابط الاستعادة: '+error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور. افتح الرابط من نفس المتصفح لإكمال العملية.') }
+    try { const redirectUrl=new URL(import.meta.env.BASE_URL,location.origin); redirectUrl.searchParams.set('auth','reset'); redirectUrl.hash=''; const redirectTo=redirectUrl.toString(); const {error}=await supabase.auth.resetPasswordForEmail(email.trim(),{redirectTo}); setMessage(error?'تعذر إرسال رابط الاستعادة: '+error.message:'إذا كان البريد مسجلاً فسيصلك رابط استعادة كلمة المرور. افتح الرابط من نفس المتصفح لإكمال العملية.') }
     catch(error){setMessage('حدث خطأ أثناء إرسال الرابط: '+(error?.message||'حاول مجدداً.'))} finally{setRecoveryBusy(false)}
   }
   async function updatePassword(e) {
@@ -953,11 +960,10 @@ export default function App() {
     await favoriteState.toggle(appId)
   }
   async function reportApp(appId,reason,details) {
-    if(!session){setAuthMode('login');setLoginOpen(true);return false}
     const payload=validateReport(reason,details)
     if(!payload){setMessage('يرجى اختيار سبب صالح وكتابة تفاصيل مختصرة.');return false}
-    const {error}=await supabase.from('app_reports').insert({app_id:appId,reporter_id:session.user.id,...payload})
-    setMessage(error?'تعذر إرسال البلاغ: '+error.message:'تم إرسال البلاغ إلى الإدارة.')
+    const {error}=await (session?supabase.from('app_reports').insert({app_id:appId,reporter_id:session.user.id,...payload}):supabase.rpc('submit_guest_report',{p_app_id:appId,p_reason:payload.reason,p_details:payload.details}))
+    setMessage(error?(error.message?.includes('guest_report_limit')?'بلغ الإبلاغ دون حساب حده المؤقت. سجّل الدخول أو حاول لاحقاً.':'تعذر إرسال البلاغ. حاول مجدداً.'):'تم إرسال البلاغ إلى الإدارة.')
     return !error
   }
   async function openDownload(app,platform,source,explicitUrl=null) {
@@ -1037,7 +1043,7 @@ export default function App() {
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
 
     {isBrowse&&<CatalogPage key={route} title={browseTitle} scope={browseScope} description={webOnly?'مواقع وخدمات تُستخدم من المتصفح، دون تطبيق Android أو iOS مسجل في الدليل.':selectedSection?.description||undefined} lockPlatform={webOnly} showDirectory={!webOnly&&!customBrowse&&!browseMode.startsWith('collection/')} initialQuery={browseQuery(route)} initialSort={browseMode==='new'?'new':browseMode==='popular'?'popular':'relevance'} apps={browseApps} categories={categoriesView} developers={developers} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} {...(webOnly?{platform:'web'}:{})}/>}
-    {(route==='privacy'||route==='usage')&&<InformationPage type={route} />}
+    {['privacy','usage','publishing','report'].includes(route)&&<InformationPage type={route} />}
 
     {route==='categories'&&<CategoriesPage categoriesView={categoriesView} />}
 
@@ -1047,7 +1053,7 @@ export default function App() {
 
     {route.startsWith('developer-profile/')&&<DeveloperProfilePage key={route} publicDeveloper={publicDeveloper} developerApps={developerApps} profileLoading={developerPageLoading} profileError={developerPageError} onRetryProfile={()=>setDeveloperPageRetry(n=>n+1)} categories={categoriesView} counts={eventCounts} loading={loading} error={catalogError} onRetry={refreshCatalog} {...catalogStateProps} {...platformProps} />}
 
-    {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} favoriteState={favoriteState} signedIn={!!session} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={!!session} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
+    {route.startsWith('app/')&&<AppDetailPage detail={detail} backHref={appBackHref} isAdmin={isAdmin} openAdminEdit={openAdminEdit} openDownload={openDownload} favorites={favorites} favoriteState={favoriteState} signedIn={!!session} toggleFavorite={toggleFavorite} reportApp={reportApp} canReport={true} requestLogin={()=>{setAuthMode('login');setLoginOpen(true)}} relatedApps={relatedApps} detailPromoted={detailPromoted} message={message} loading={detailLoading} error={detailError} onRetry={()=>setDetailRetry(x=>x+1)} {...platformProps} />}
 
     {route==='developer'&&<main className="inner narrow"><div className="page-title"><small>بوابة المطورين</small><h1>انشر تطبيقك في الدليل السوري</h1><p>أنشئ حساباً، ثم أرسل بيانات المطور إلى الإدارة لاعتمادها.</p></div>{!session?<div className="panel"><b>تسجيل الدخول مطلوب</b><p>أنشئ حساباً بالبريد وكلمة المرور، ثم أكمل طلب اعتماد المطور.</p><button className="primary" onClick={()=>{setAuthMode('signup');setLoginOpen(true)}}>إنشاء حساب</button></div>:developer?<div className="panel"><b>{developer.status==='approved'?'حساب المطور معتمد':developer.status==='rejected'?'تم رفض طلب اعتمادك':developer.status==='suspended'?'حساب المطور موقوف':'طلبك قيد المراجعة'}</b><p>{developer.status==='approved'?'يمكنك إدارة تطبيقاتك من لوحة المطور.':'ستظهر لك لوحة المطور بعد اعتماد الحساب.'}</p>{developer.status==='approved'&&<a className="primary" href="#/dashboard">فتح لوحة المطور</a>}</div>:<form className="panel form" onSubmit={applyDeveloper}><b>طلب حساب مطور</b>
       <label>الاسم الكامل<input required value={devForm.full_name} onChange={e=>setDevForm({...devForm,full_name:e.target.value})}/></label>
@@ -1157,8 +1163,8 @@ export default function App() {
         {message&&<p className="message">{message}</p>}
       </form></>}
     </main>}
-    {!isBrowse&&!['home','categories','privacy','usage','publisher','developer','submit','dashboard','account','favorites','updates','admin','staff','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
-    <footer><InstallControl/><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">إرشادات الاستخدام</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
+    {!isBrowse&&!['home','categories','privacy','usage','publishing','report','publisher','developer','submit','dashboard','account','favorites','updates','admin','staff','reset-password'].includes(route)&&!route.startsWith('app/')&&!route.startsWith('category/')&&!route.startsWith('developer-profile/')&&<main className="inner"><div className="empty"><b>الصفحة غير موجودة</b><a className="secondary" href="#/">العودة للرئيسية</a></div></main>}
+    <footer><InstallControl/><b>متجر تطبيقات سوريا</b><span>منصة مستقلة لاكتشاف التطبيقات والخدمات الرقمية السورية.</span><span><a href="#/privacy">الخصوصية</a> · <a href="#/usage">شروط الاستخدام</a> · <a href="#/publishing">سياسة النشر</a> · <a href="#/report">الإبلاغ عن محتوى</a></span><small>© {new Date().getFullYear()} جميع الحقوق محفوظة</small></footer>
 
     <nav className="mobile-store-nav" aria-label="التنقل الرئيسي">
       <a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/"><House size={23}/><small>الرئيسية</small></a>

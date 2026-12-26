@@ -1,3 +1,4 @@
+import {cleanRoute} from './publicRoutes.js'
 export const defaults = [
   ['خدمات حكومية','government','🏛️'],['مصارف ومحافظ','finance','💳'],['تسوق','shopping','🛍️'],
   ['توصيل ونقل','delivery','🚚'],['تعليم','education','🎓'],['أخبار وإعلام','news','📰'],
@@ -24,7 +25,7 @@ export const readAppRoute = (currentLocation = globalThis.location) => {
   const isExpiredRecovery = /error_code=otp_expired/i.test(authText) || (/error=access_denied/i.test(authText) && /type=recovery/i.test(authText))
   if (isRecoveryCallback || isExpiredRecovery || raw.includes('#/reset-password')) return 'reset-password'
   const routePart = raw.split('#')[1]?.replace(/^\/?/, '') || ''
-  return routePart.split(/[?&]/)[0] || 'home'
+  return routePart.split(/[?&]/)[0] || (!raw&&cleanRoute(currentLocation.pathname,import.meta.env?.BASE_URL||'/')) || 'home'
 }
 
 

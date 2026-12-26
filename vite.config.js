@@ -3,4 +3,4 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 const icons=JSON.parse(readFileSync(new URL('./scripts/pwa-icons.json',import.meta.url),'utf8'))
 const pwaIcons={name:'store-pwa-icons',generateBundle(){for(const [fileName,base64] of Object.entries(icons))this.emitFile({type:'asset',fileName,source:Buffer.from(base64,'base64')})}}
-export default defineConfig({ plugins: [react(),pwaIcons], base: '/syrian-app-store/', build:{rollupOptions:{output:{manualChunks(id){if(id.includes('/node_modules/@supabase/'))return 'supabase';if(/\/node_modules\/(react|react-dom|scheduler)\//.test(id))return 'react'}}}} })
+export default defineConfig({ plugins: [react(),pwaIcons], base: process.env.VITE_BASE_PATH==='/'?'/':'/syrian-app-store/', build:{rollupOptions:{output:{manualChunks(id){if(id.includes('/node_modules/@supabase/'))return 'supabase';if(/\/node_modules\/(react|react-dom|scheduler)\//.test(id))return 'react'}}}} })

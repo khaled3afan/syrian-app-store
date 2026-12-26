@@ -1,3 +1,4 @@
+import {publicAppUrl} from './publicRoutes.js'
 import {normalize} from './marketplaceHelpers.js'
 import {appPlatforms} from './catalog.js'
 import {categoryMatches} from './categoryHierarchy.js'
@@ -37,9 +38,7 @@ export function relatedCatalogApps(detail,apps,categories,{preference='all',devi
 
 export function appShareUrl(slug,location=globalThis.location){
   if(typeof slug!=='string'||!slug.trim())return ''
-  const url=new URL(location.href)
-  url.search='';url.hash='/app/'+encodeURIComponent(slug)
-  return url.href
+  return publicAppUrl(slug,location,import.meta.env?.BASE_URL)
 }
 export async function shareAppLink(app,{navigator=globalThis.navigator,location=globalThis.location,copyOnly=false}={}){
   const url=appShareUrl(app.slug,location)

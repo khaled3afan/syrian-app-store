@@ -1177,3 +1177,4 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .app-search-wrap .search-results [role=option]:hover{background:#edf5ef}
 :root[data-theme=dark] .app-search-wrap .search-results [role=option]:hover{background:var(--subsurface)}
 :root[data-theme=dark] .header nav a.active{background:var(--subsurface);color:var(--accent)}
+.policy-links{display:flex;flex-wrap:wrap;gap:16px;margin:1.25rem 0}.policy-links a{text-decoration:underline;text-underline-offset:3px}

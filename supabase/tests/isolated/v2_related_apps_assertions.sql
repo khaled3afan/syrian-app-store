@@ -5,7 +5,9 @@ declare admin uuid:='10000000-0000-4000-8000-000000000001';dev uuid:='10000000-0
 begin
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub',admin::text,true);
-  insert into public.apps(id,name,slug,description,submitted_by,status) values(target,'Related target','related-target','Synthetic',admin,'published');
+  insert into public.apps(id,name,slug,description,submitted_by,status) values(target,'Related target','related-target','Synthetic',admin,'draft');
+  insert into public.app_platforms(app_id,platform,store_url) values(target,'android','https://example.invalid/related');
+  perform public.admin_publish_catalog_app(target,'draft');
   update public.apps set related_app_ids=array[target] where id=base;
   if not exists(select 1 from public.apps where id=base and related_app_ids=array[target]) then raise exception 'related selection missing';end if;
   rejected:=false; begin update public.apps set related_app_ids=array[base] where id=base; exception when raise_exception then rejected:=true; end;

@@ -75,7 +75,9 @@ export default function App() {
   const [devBusy,setDevBusy]=useState(false)
   const devLock=useRef(false)
   const [editTarget,setEditTarget]=useState(null)
-  const [adminData,setAdminData] = useState({apps:[],developers:[],sources:[],changes:[],transfers:[],reports:[],versions:[],allApps:[],categories:[],allDevelopers:[],users:[],tags:[]})
+  const emptyAdminData=()=>({apps:[],developers:[],sources:[],changes:[],transfers:[],reports:[],versions:[],allApps:[],categories:[],allDevelopers:[],users:[],tags:[]})
+  const [adminData,setAdminData] = useState(emptyAdminData)
+  const adminGeneration=useRef(0),adminRole=useRef(false)
   const [adminAppQuery,setAdminAppQuery] = useState('')
   const [adminAppStatus,setAdminAppStatus] = useState('all')
   const [adminBulkBusy,setAdminBulkBusy]=useState(false)
@@ -129,6 +131,8 @@ export default function App() {
   const [message,setMessage] = useState('')
   const [email,setEmail] = useState('')
   const [password,setPassword] = useState('')
+  const authLock=useRef(false)
+  const [authBusy,setAuthBusy]=useState(false)
   const [fullName,setFullName] = useState('')
   const [authMode,setAuthMode] = useState('login')
   const [loginOpen,setLoginOpen] = useState(false)
@@ -163,29 +167,39 @@ export default function App() {
   const [profileSaving,setProfileSaving] = useState(false)
   const authEventVersion = useRef(0)
 
-  const isAdmin = profile?.role === 'admin'
+  const isAdmin = authReady&&profile?.role==='admin'&&profile.id===session?.user?.id
   const [staffAccess,setStaffAccess]=useState([])
-  useEffect(()=>{let active=true;setStaffAccess([]);if(session?.user&&supabase){supabase.from('store_staff').select('permissions').eq('user_id',session.user.id).maybeSingle().then(({data})=>{if(active)setStaffAccess(data?.permissions||[])})}return()=>{active=false}},[session?.user?.id])
   const apkMetadataPending=isAdmin&&!!form.apk_file&&(apkMetadata?.file!==form.apk_file||apkMetadata.pending)
-  const isApprovedDeveloper = developer?.status === 'approved'
+  const isApprovedDeveloper = authReady&&developer?.status==='approved'&&developer.user_id===session?.user?.id
   const categoriesView = categories.length ? categories : defaults.map(x=>({name_ar:x[0],slug:x[1],icon:x[2]}))
 
-  async function loadProfile(user) {
+  function clearAdminAccess() {
+    adminRole.current=false;adminGeneration.current++;adminOpenGeneration.current++;mediaRequest.current++
+    setAdminData(emptyAdminData());setAdminLoadError('');setAdminEdit(null);setAdminSourceTarget(null)
+    setStoreCandidate(null);setSelectedStoreFields([]);setMediaImporting(false);setMediaImportStatus('');setAdminTab('overview')
+  }
+
+  async function loadProfile(user,{preserveName=false}={}) {
     if (!user || !supabase) {
-      setProfile(null); setProfileName(''); setDeveloper(null); setMyApps([])
+      clearAdminAccess();setStaffAccess([]);setProfile(null);setProfileName('');setDeveloper(null);setMyApps([])
       return
     }
     const version=authEventVersion.current
-    const [p,d] = await Promise.all([
-      supabase.from('profiles').select('id,full_name,role').eq('id',user.id).maybeSingle(),
-      supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle()
+    const [p,d,staff] = await Promise.all([
+      boundedRequest(signal=>supabase.from('profiles').select('id,full_name,role').eq('id',user.id).maybeSingle().abortSignal(signal)),
+      boundedRequest(signal=>supabase.from('developers').select('*').eq('user_id',user.id).maybeSingle().abortSignal(signal)),
+      boundedRequest(signal=>supabase.from('store_staff').select('permissions').eq('user_id',user.id).maybeSingle().abortSignal(signal))
     ])
     if(activeUserId.current!==user.id||authEventVersion.current!==version)return
     if (p.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل صلاحيات الحساب: '+p.error.message)
     if (d.error) setMessage('تم تسجيل الدخول، لكن تعذر تحميل بيانات المطور: '+d.error.message)
-    setProfile(p.data || null)
-    setProfileName(p.data?.full_name || user.user_metadata?.full_name || '')
-    setDeveloper(d.data || null)
+    const verifiedProfile=p.error?null:p.data
+    if(verifiedProfile?.role==='admin'&&verifiedProfile.id===user.id)adminRole.current=true
+    else clearAdminAccess()
+    setProfile(verifiedProfile||null)
+    if(!preserveName)setProfileName(verifiedProfile?.full_name||user.user_metadata?.full_name||'')
+    setDeveloper(d.error?null:d.data||null)
+    setStaffAccess(staff.error?[]:staff.data?.permissions||[])
   }
 
   async function refreshCatalog() {
@@ -211,8 +225,10 @@ export default function App() {
   }
 
   async function refreshAdmin() {
-    if (!supabase || !isAdmin) return
+    if (!supabase || !isAdmin || !adminRole.current) return
+    const owner=session?.user?.id,version=authEventVersion.current,generation=++adminGeneration.current
     const [a,d,s,c,t,r,v,allApps,allCategories,allDevelopers,users,allTags] = await fetchAdminRows(supabase)
+    if(!adminRole.current||activeUserId.current!==owner||version!==authEventVersion.current||generation!==adminGeneration.current)return
     const failures=[['التطبيقات المعلقة',a],['طلبات المطورين',d],['مصادر التنزيل',s],['طلبات التعديل',c],['طلبات النقل',t],['البلاغات',r],['الإصدارات',v],['قائمة التطبيقات',allApps],['التصنيفات',allCategories],['المطورون',allDevelopers],['المستخدمون',users],['الوسوم',allTags]].filter(([,result])=>result.error)
     setAdminLoadError(failures.map(([label,result])=>label+': '+result.error.message).join(' | '))
     setAdminData({apps:a.data||[],developers:d.data||[],sources:s.data||[],changes:c.data||[],transfers:t.data||[],reports:r.data||[],versions:v.data||[],allApps:allApps.data||[],categories:allCategories.data||[],allDevelopers:allDevelopers.data||[],users:users.data||[],tags:allTags.data||[]})
@@ -242,11 +258,10 @@ export default function App() {
       const changed=activeUserId.current!==nextId
       activeUserId.current=nextId
       setSession(next || null)
-      // Token refresh and repeated SIGNED_IN events for the same identity
-      // must not erase the account form or reload saved items.
-      if(nextId&&!changed&&['TOKEN_REFRESHED','SIGNED_IN'].includes(event))return
+      // Re-read server-side permissions even on a same-user token refresh.
+      // Do not erase transient forms unless the identity or role changes.
       const version = ++authEventVersion.current
-      if(changed){setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1);adminOpenGeneration.current++;mediaRequest.current++;setMediaImporting(false);setAdminSourceTarget(null);setAdminEdit(null);setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMyRequests({changes:[],transfers:[]});setMyAppsStatus('loading');setDevTab('apps');setDevQuery('');setDevStatus('all');setEditTarget(null);setVersionTarget(null);setChangeDrafts({});setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})}
+      if(changed){clearAdminAccess();setStaffAccess([]);setPassword('');setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1);adminOpenGeneration.current++;mediaRequest.current++;setMediaImporting(false);setAdminSourceTarget(null);setAdminEdit(null);setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMyRequests({changes:[],transfers:[]});setMyAppsStatus('loading');setDevTab('apps');setDevQuery('');setDevStatus('all');setEditTarget(null);setVersionTarget(null);setChangeDrafts({});setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})}
 
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true)
@@ -258,7 +273,7 @@ export default function App() {
       }
 
       if (event === 'SIGNED_OUT' || !next?.user) {
-        setRecoveryMode(false)
+        clearAdminAccess();setStaffAccess([]);setPassword('');setRecoveryMode(false)
         sessionStorage.removeItem(recoveryMarker)
         setProfile(null)
         setProfileName('')
@@ -272,10 +287,10 @@ export default function App() {
       queueMicrotask(async () => {
         if (!active || version !== authEventVersion.current) return
         try {
-          await loadProfile(next.user)
+          await loadProfile(next.user,{preserveName:!changed})
         } catch (error) {
           if (active && version === authEventVersion.current) {
-            setProfile(null)
+            clearAdminAccess();setStaffAccess([]);setProfile(null)
             setDeveloper(null)
             setMessage('تعذر تحميل بيانات الحساب: ' + (error?.message || 'خطأ غير معروف'))
           }
@@ -418,25 +433,31 @@ export default function App() {
   const homeLayout = useMemo(()=>buildHomeLayout(visibleApps,categoriesView,{trending:trendingApps,promoted:promotedApps,popular:popularApps,newest:newApps,settings:homeSettings}),[visibleApps,categoriesView,trendingApps,promotedApps,popularApps,newApps,homeSettings])
 
   async function signIn(e) {
-    e.preventDefault(); setMessage('')
-    const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password})
-    setMessage(error?error.message:'تم تسجيل الدخول.')
-    if(!error) {
-      setLoginOpen(false)
-      setRecoveryMode(false)
-      sessionStorage.removeItem('syrian-app-store-recovery')
-      if (new URLSearchParams(location.search).has('auth')) {
-        const cleanUrl = new URL(location.href)
-        cleanUrl.searchParams.delete('auth')
-        history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + (location.hash || '#/'))
+    e.preventDefault();if(authLock.current||!supabase)return
+    authLock.current=true;setAuthBusy(true);setMessage('')
+    try{
+      const {error}=await supabase.auth.signInWithPassword({email:email.trim(),password})
+      setMessage(error?error.message:'تم تسجيل الدخول.')
+      if(!error) {
+        setPassword('');setLoginOpen(false);setRecoveryMode(false)
+        sessionStorage.removeItem('syrian-app-store-recovery')
+        if (new URLSearchParams(location.search).has('auth')) {
+          const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('auth')
+          history.replaceState(null,'',cleanUrl.pathname+cleanUrl.search+(location.hash||'#/'))
+        }
       }
-    }
+    }catch{setMessage('تعذر تسجيل الدخول. حاول مجدداً.')}
+    finally{authLock.current=false;setAuthBusy(false)}
   }
   async function signUp(e) {
-    e.preventDefault(); setMessage('')
-    const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{full_name:fullName},emailRedirectTo:location.origin+import.meta.env.BASE_URL}})
-    setMessage(error?error.message:(data.session?'تم إنشاء الحساب وتسجيل الدخول.':'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.'))
-    if(!error && data.session) setLoginOpen(false)
+    e.preventDefault();if(authLock.current||!supabase)return
+    authLock.current=true;setAuthBusy(true);setMessage('')
+    try{
+      const {data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{data:{full_name:fullName},emailRedirectTo:location.origin+import.meta.env.BASE_URL}})
+      setMessage(error?error.message:(data.session?'تم إنشاء الحساب وتسجيل الدخول.':'تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده.'))
+      if(!error){setPassword('');if(data.session)setLoginOpen(false)}
+    }catch{setMessage('تعذر إنشاء الحساب. حاول مجدداً.')}
+    finally{authLock.current=false;setAuthBusy(false)}
   }
   async function sendRecovery(e) {
     e.preventDefault(); setMessage(''); if(!supabase){setMessage('خدمة الحساب غير متاحة حالياً.');return} setRecoveryBusy(true)
@@ -995,7 +1016,7 @@ export default function App() {
     }catch{if(activeUserId.current===id&&authEventVersion.current===version)setMessage('تعذر حفظ بيانات الحساب. حاول مجدداً.')}
     finally{if(activeUserId.current===id&&authEventVersion.current===version)setProfileSaving(false)}
   }
-  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();if(error){setMessage('تعذر تسجيل الخروج: '+error.message);return}activeUserId.current=null;authEventVersion.current++;setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1);setSession(null);setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMessage('');setRoute('home');location.hash='/'}
+  async function signOut(){if(!supabase)return;const {error}=await supabase.auth.signOut();if(error){setMessage('تعذر تسجيل الخروج: '+error.message);return}activeUserId.current=null;authEventVersion.current++;clearAdminAccess();setStaffAccess([]);setPassword('');setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1);setSession(null);setProfile(null);setProfileName('');setProfileSaving(false);setDeveloper(null);setMyApps([]);setMessage('');setRoute('home');location.hash='/'}
   const selectedCategory=route.startsWith('category/')?route.slice('category/'.length):category
   const currentCategory=categoriesView.find(c=>c.slug===selectedCategory)
   const categoryApps=currentCategory?apps.filter(a=>categoryMatches(a,selectedCategory,categoriesView)):[]
@@ -1023,7 +1044,7 @@ export default function App() {
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
       <nav aria-label="التنقل الرئيسي"><a className={route==='home'?'active':''} aria-current={route==='home'?'page':undefined} href="#/">الرئيسية</a><a className={isBrowse||route.startsWith('app/')?'active':''} aria-current={isBrowse?'page':undefined} href="#/browse">التطبيقات</a><a className={route==='categories'||route.startsWith('category/')?'active':''} aria-current={route==='categories'||route.startsWith('category/')?'page':undefined} href="#/categories">التصنيفات</a><a className={route==='developer'?'active':''} aria-current={route==='developer'?'page':undefined} href="#/developer">للمطورين</a></nav>
-      <div className="header-end"><ThemeControl {...theme}/>{session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}{staffAccess.length>0&&!isAdmin&&<a href="#/staff">لوحة الموظف</a>}<a href="#/favorites">المفضلة</a><a className="updates-link" href="#/updates" aria-label={'التحديثات، '+updates.unread+' غير مقروءة'}><Bell size={19}/>{updates.unread>0&&<span className="update-count">{updates.unread}</span>}</a><a href="#/account">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}</div>
+      <div className="header-end"><ThemeControl {...theme}/>{session?<div className="user-actions">{isAdmin&&<a href="#/admin">الإدارة</a>}{authReady&&staffAccess.length>0&&!isAdmin&&<a href="#/staff">لوحة الموظف</a>}<a href="#/favorites">المفضلة</a><a className="updates-link" href="#/updates" aria-label={'التحديثات، '+updates.unread+' غير مقروءة'}><Bell size={19}/>{updates.unread>0&&<span className="update-count">{updates.unread}</span>}</a><a href="#/account">حسابي</a><span>{profile?.full_name||session.user.email}</span><button className="text-button" onClick={signOut}>خروج</button></div>:<button className="small-button" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button>}</div>
     </header>
 
     {route==='home'&&<HomePage searchBox={searchBox} categoriesView={categoriesView} loading={loading} catalogError={catalogError} homeLayout={homeLayout} apps={visibleApps} onRetry={refreshCatalog} {...platformProps} />}
@@ -1100,7 +1121,7 @@ export default function App() {
       {devTab==='transfer'&&<section className="panel admin-panel"><b>تطبيقات أضافتها الإدارة ويمكنك طلب نقلها إلى حسابك</b>{dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).map(app=><div className="review-row" key={app.id}><div><strong>{app.name}</strong><small>الناشر الحالي: متجر تطبيقات سوريا</small></div><button className="secondary" disabled={devBusy||myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')} onClick={()=>requestTransfer(app)}>{myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')?'قيد المراجعة':'طلب نقل التطبيق'}</button></div>)}{!dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).length&&<p>لا توجد تطبيقات إدارية مطابقة.</p>}</section>}</>}
      </>}</>}</main>}
 
-    {route==='staff'&&(session?<StaffWorkspace key={session.user.id} userId={session.user.id} client={supabase}/>:<main className="inner"><p className="panel">سجّل الدخول للوصول إلى لوحة الموظف.</p></main>)}
+    {route==='staff'&&(!authReady?<main className="inner"><p className="panel">جارٍ التحقق من الصلاحيات...</p></main>:session&&staffAccess.length>0?<StaffWorkspace key={session.user.id} userId={session.user.id} client={supabase}/>:<main className="inner"><p className="panel">لا توجد صلاحيات موظف لهذا الحساب.</p></main>)}
     {route==='admin'&&<main className="inner admin-workspace" data-admin-tab={adminTab}>{!authReady?<div className="panel">جارٍ التحقق من جلسة الدخول...</div>:!session?<section className="panel access-panel"><div className="page-title"><small>منطقة محمية</small><h1>تسجيل الدخول مطلوب</h1><p>يجب تسجيل الدخول بحساب الإدارة للوصول إلى لوحة التحكم.</p></div><button className="primary" onClick={()=>{setAuthMode('login');setLoginOpen(true)}}>تسجيل الدخول</button><a className="back" href="#/">العودة إلى المتجر</a></section>:!isAdmin?<section className="panel access-panel"><h1>لا تملك صلاحية الوصول</h1><p>هذا القسم متاح لحسابات الإدارة فقط.</p><a className="back" href="#/">العودة إلى المتجر</a></section>:<><div className="page-title"><small>إدارة المتجر</small><h1>لوحة الإدارة</h1><p>إدارة التطبيقات والمطورين والمراجعات والترويج.</p></div>
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a><button className="secondary" onClick={()=>{refreshCatalog();refreshAdmin()}}>تحديث البيانات ↻</button></div>
       {adminLoadError&&<p className="message admin-load-warning">تعذر تحميل بعض أقسام الإدارة: {adminLoadError}</p>}
@@ -1163,8 +1184,8 @@ export default function App() {
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>
       {previewMode?<><b>معاينة دون تسجيل حقيقي</b><p>لا تدخل بيانات حسابك. يمكنك تجربة لوحة المدير من الزر التالي.</p><button className="primary" type="button" onClick={()=>{setLoginOpen(false);setDemoRole('admin');location.hash='/admin'}}>فتح المدير التجريبي</button></>:authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الحفظ...":"حفظ كلمة المرور"}</button></form></>:
       authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الإرسال...":"إرسال رابط الاستعادة"}</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:
-      authMode==='signup'?<><b>إنشاء حساب جديد</b><p>استخدم بريدك الإلكتروني وكلمة مرور آمنة.</p><form onSubmit={signUp}><input required placeholder="الاسم الكامل" value={fullName} onChange={e=>setFullName(e.target.value)}/><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" minLength="8" required placeholder="كلمة المرور (8 أحرف على الأقل)" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">إنشاء الحساب</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>لدي حساب بالفعل</button></>:
-      <><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وكلمة المرور.</p><form onSubmit={signIn}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">تسجيل الدخول</button></form><div className="auth-links"><button className="text-button" onClick={()=>setAuthMode('reset')}>نسيت كلمة المرور؟</button><button className="text-button" onClick={()=>setAuthMode('signup')}>إنشاء حساب</button></div></>}
+      authMode==='signup'?<><b>إنشاء حساب جديد</b><p>استخدم بريدك الإلكتروني وكلمة مرور آمنة.</p><form onSubmit={signUp}><input required placeholder="الاسم الكامل" value={fullName} onChange={e=>setFullName(e.target.value)}/><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" minLength="8" required placeholder="كلمة المرور (8 أحرف على الأقل)" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary" disabled={authBusy}>{authBusy?"جارٍ إنشاء الحساب...":"إنشاء الحساب"}</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>لدي حساب بالفعل</button></>:
+      <><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وكلمة المرور.</p><form onSubmit={signIn}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary" disabled={authBusy}>{authBusy?"جارٍ تسجيل الدخول...":"تسجيل الدخول"}</button></form><div className="auth-links"><button className="text-button" onClick={()=>setAuthMode('reset')}>نسيت كلمة المرور؟</button><button className="text-button" onClick={()=>setAuthMode('signup')}>إنشاء حساب</button></div></>}
       {message&&<p className="message">{message}</p>}
     </div></div>}
     {!isSupabaseConfigured&&<div className="dev-note">نسخة تطوير أولية — بانتظار إعداد Supabase</div>}

@@ -2,13 +2,13 @@ name: v2 synthetic visitor tests
 on:
   push:
     branches: [release/v2.0]
-    paths: ['src/**','scripts/visitor-browser-smoke.cjs','.github/workflows/v2-visitor-tests.yml']
+    paths: ['src/**','scripts/visitor-browser-smoke.cjs','scripts/synthetic-preview-smoke.cjs','scripts/build-synthetic-preview.mjs','vite.config.js','.github/workflows/v2-visitor-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,17 @@ jobs:
             sleep 1
           done
           node scripts/visitor-browser-smoke.cjs
+      - name: Synthetic deployable preview
+        run: |
+          node scripts/build-synthetic-preview.mjs
+          npm run preview -- --mode synthetic-preview --outDir dist-preview --host 127.0.0.1 --port 5176 > /tmp/store-demo-vite.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5176/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/synthetic-preview-smoke.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

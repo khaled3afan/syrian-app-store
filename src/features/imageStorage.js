@@ -7,6 +7,7 @@ export function validLocalImage(file){
   return !!file&&IMAGE_MIME.includes(file.type)&&Number.isSafeInteger(file.size)&&file.size>0&&file.size<=IMAGE_LIMITS.maxOriginalBytes
 }
 export async function fetchStoreImage(client,url){
+  if(import.meta.env?.MODE==='synthetic-preview')throw Error('جلب الصور الفعلي معطّل في هذه المعاينة.')
   const {data,error}=await client.auth.getSession()
   if(error||!data?.session?.access_token)throw Error('سجّل الدخول أولاً')
   const result=await fetch(R2_API+'/media-import?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer '+data.session.access_token},signal:AbortSignal.timeout(20000)})

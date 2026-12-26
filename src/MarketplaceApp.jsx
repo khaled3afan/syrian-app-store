@@ -14,7 +14,7 @@ import {StoreUpdateReview} from './components/StoreUpdateReview.jsx'
 import {ApkMetadataPanel} from './components/ApkMetadataPanel.jsx'
 import {apkMetadataFields,applyApkDraft,ensureApkMetadataSchema} from './features/apkMetadata.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { supabase, isSupabaseConfigured } from './lib/supabase'
+import { supabase, isSupabaseConfigured, previewMode, setDemoRole } from './lib/supabase'
 
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
 import {AdminMediaImage,ManualImageUploads} from './components/ManualImageUploads.jsx'
@@ -967,6 +967,7 @@ export default function App() {
     return !error
   }
   async function openDownload(app,platform,source,explicitUrl=null) {
+    if(previewMode){setMessage('هذا تنزيل تجريبي فقط؛ لا يوجد ملف APK حقيقي.');return}
     if(downloadLock.current)return
     downloadLock.current=true;setMessage('')
     try{
@@ -1033,6 +1034,7 @@ export default function App() {
   const searchBox=<AppSearch home query={query} onChange={setQuery} apps={visibleApps} placeholder="ابحث عن تطبيق أو مطور أو تصنيف..." onChoose={()=>setQuery('')} onSubmit={value=>{const href=browsePath(value);catalogStates.current.delete(href.slice(2));location.hash=href.slice(1);setQuery('')}}/>
 
   return <QuickPreviewProvider apps={apps} route={route}><div className="shell">
+    {previewMode&&<aside className="synthetic-banner" aria-label="المعاينة التجريبية"><div><strong>معاينة الإصدار 2.0</strong><small>بيانات وهمية • لا تستخدم معلومات حقيقية. التعديلات مؤقتة وتُصفّر عند تحديث الصفحة.</small></div><div><button type="button" onClick={()=>{setDemoRole('visitor');location.hash='/'}}>تجربة الزائر</button><button type="button" onClick={()=>{setDemoRole('admin');location.hash='/admin'}}>تجربة المدير</button></div></aside>}
     <button className="skip-content" onClick={()=>{const main=document.querySelector("main");if(main){main.tabIndex=-1;main.focus()}}}>انتقل إلى المحتوى</button>
     <header className="header">
       <a className="brand" href="#/"><span className="brand-logo">س</span><span><b>متجر تطبيقات سوريا</b><small>التطبيقات السورية في مكان واحد</small></span></a>
@@ -1175,7 +1177,7 @@ export default function App() {
     </nav>
 
     {loginOpen&&<div className="overlay" onClick={()=>setLoginOpen(false)}><div className="login-panel" onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setLoginOpen(false)}>×</button>
-      {authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الحفظ...":"حفظ كلمة المرور"}</button></form></>:
+      {previewMode?<><b>معاينة دون تسجيل حقيقي</b><p>لا تدخل بيانات حسابك. يمكنك تجربة لوحة المدير من الزر التالي.</p><button className="primary" type="button" onClick={()=>{setLoginOpen(false);setDemoRole('admin');location.hash='/admin'}}>فتح المدير التجريبي</button></>:authMode==='recovery'?<><b>تعيين كلمة مرور جديدة</b><p>أدخل كلمة المرور الجديدة لحسابك.</p><form onSubmit={updatePassword}><input type="password" minLength="8" required placeholder="كلمة المرور الجديدة" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الحفظ...":"حفظ كلمة المرور"}</button></form></>:
       authMode==='reset'?<><b>استعادة كلمة المرور</b><p>سنرسل رابط استعادة إلى بريدك الإلكتروني.</p><form onSubmit={sendRecovery}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><button className="primary" disabled={recoveryBusy}>{recoveryBusy?"جارٍ الإرسال...":"إرسال رابط الاستعادة"}</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>العودة لتسجيل الدخول</button></>:
       authMode==='signup'?<><b>إنشاء حساب جديد</b><p>استخدم بريدك الإلكتروني وكلمة مرور آمنة.</p><form onSubmit={signUp}><input required placeholder="الاسم الكامل" value={fullName} onChange={e=>setFullName(e.target.value)}/><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" minLength="8" required placeholder="كلمة المرور (8 أحرف على الأقل)" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">إنشاء الحساب</button></form><button className="text-button" onClick={()=>setAuthMode('login')}>لدي حساب بالفعل</button></>:
       <><b>تسجيل الدخول</b><p>أدخل بريدك الإلكتروني وكلمة المرور.</p><form onSubmit={signIn}><input type="email" required placeholder="البريد الإلكتروني" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required placeholder="كلمة المرور" value={password} onChange={e=>setPassword(e.target.value)}/><button className="primary">تسجيل الدخول</button></form><div className="auth-links"><button className="text-button" onClick={()=>setAuthMode('reset')}>نسيت كلمة المرور؟</button><button className="text-button" onClick={()=>setAuthMode('signup')}>إنشاء حساب</button></div></>}

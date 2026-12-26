@@ -1,5 +1,5 @@
 // Only public service URL; no Cloudflare credentials in the client.
-export const R2_API=(import.meta.env?.VITE_R2_API||'https://syrian-app-store-apks.motqn-preview.workers.dev').replace(/\/$/,'')
+export const R2_API=(import.meta.env?.MODE==='synthetic-preview'?'https://fixture.invalid':(import.meta.env?.VITE_R2_API||'https://syrian-app-store-apks.motqn-preview.workers.dev')).replace(/\/$/,'')
 export const MAX_APK_BYTES=200_000_000
 export const DIRECT_APK_BYTES=90_000_000
 export const APK_PART_BYTES=10*1024*1024
@@ -8,6 +8,7 @@ const uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 export function isR2Path(path){return typeof path==='string'&&new RegExp('^'+uuid+'/'+uuid+'/r2/'+uuid+'\\.apk$','i').test(path)}
 export function r2DownloadUrl(id){return R2_API+'/download?id='+encodeURIComponent(id)}
 export async function r2Request(client,route,options={}){
+  if(import.meta.env?.MODE==='synthetic-preview'){if(route==='/usage')return {bytes:650000000,files:12,warningAt:9000000000};throw Error('عمليات التخزين الفعلية معطّلة في هذه المعاينة.')}
   const {data,error}=await client.auth.getSession()
   if(error||!data?.session?.access_token)throw Error('سجّل الدخول أولاً')
   const result=await fetch(R2_API+route,{...options,headers:{...options.headers,Authorization:'Bearer '+data.session.access_token}})

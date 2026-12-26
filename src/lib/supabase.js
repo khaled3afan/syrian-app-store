@@ -19,3 +19,7 @@ export const supabase = isSupabaseConfigured
       }
     })
   : null
+
+// The synthetic build substitutes a completely local adapter via Vite alias.
+export const previewMode=false
+export const setDemoRole=()=>{}

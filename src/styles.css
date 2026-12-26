@@ -1178,3 +1178,4 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 :root[data-theme=dark] .app-search-wrap .search-results [role=option]:hover{background:var(--subsurface)}
 :root[data-theme=dark] .header nav a.active{background:var(--subsurface);color:var(--accent)}
 .policy-links{display:flex;flex-wrap:wrap;gap:16px;margin:1.25rem 0}.policy-links a{text-decoration:underline;text-underline-offset:3px}
+.synthetic-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 4vw;background:#fff1d4;color:#503800;border-bottom:1px solid #e5c675;font-size:13px}.synthetic-banner div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.synthetic-banner small{font-size:12px}.synthetic-banner button{padding:7px 12px;border:1px solid #83682f;background:white;border-radius:7px;color:#503800;font:inherit;cursor:pointer}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated PostgREST transport tests. Never receives a production URL or credential.
 set -euo pipefail
-: "PG_CONTAINER:?PG_CONTAINER must identify the ephemeral postgres test container"
+: "${PG_CONTAINER:?PG_CONTAINER must identify the ephemeral postgres test container}"
 [[ "$(docker exec "$PG_CONTAINER" printenv STORE_V2_TEST_ONLY)" == 1 ]] || { echo 'Refusing non-test PostgreSQL'; exit 1; }
 network=$(docker inspect --format '{{range $name,$value := .NetworkSettings.Networks}}{{$name}}{{end}}' "$PG_CONTAINER")
 pg_host=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")

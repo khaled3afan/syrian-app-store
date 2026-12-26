@@ -1032,3 +1032,39 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .new-app-import .screenshot-editor-preview{max-width:100%}
 .gallery-quality{color:#e4eee8;text-align:center;font-size:12px;min-height:18px}
 .gallery-view:has(.gallery-quality) img{max-height:calc(100dvh - 205px)}
+
+.admin-catalog{display:grid;gap:14px}
+.admin-catalog-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.admin-catalog-heading h2{margin:0;font-size:1.15rem}.admin-catalog-heading h2 small{color:var(--muted);font-weight:400}
+.admin-view-toggle{display:flex;gap:3px;border:1px solid var(--line);border-radius:9px;padding:3px}
+.admin-view-toggle button{display:flex;align-items:center;gap:5px;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+.admin-view-toggle button.active{background:var(--green);color:#fff}
+.admin-catalog-filters{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(110px,1fr));gap:10px;align-items:end}
+.admin-catalog-filters label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+.admin-catalog-filters input,.admin-catalog-filters select,.admin-bulk-bar select{background:var(--surface,#fff);color:inherit;border:1px solid var(--line);padding:9px;border-radius:8px;min-width:0;font:inherit}
+.admin-catalog-filters .admin-search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding-inline:10px}
+.admin-search input{border:0;width:100%;background:transparent;color:inherit}
+.admin-bulk-bar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+.admin-bulk-bar label{display:flex;align-items:center;gap:7px}
+.admin-catalog input[type=checkbox]{width:18px;height:18px;accent-color:var(--green);cursor:pointer;flex:0 0 auto}
+.admin-table-scroll{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.admin-catalog-table{border-collapse:collapse;width:100%;min-width:750px;text-align:right;font-size:13px}
+.admin-catalog-table th,.admin-catalog-table td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.admin-catalog-table th{color:var(--muted);font-size:12px;white-space:nowrap}
+.admin-catalog-table tbody tr:last-child td{border-bottom:0}
+.admin-catalog .selected{background:rgba(45,145,85,.09)}
+.admin-catalog-app{display:flex;align-items:center;gap:9px;min-width:120px}
+.admin-catalog-app .app-icon{width:42px;height:42px;flex:0 0 42px;border-radius:9px}
+.admin-catalog-app div{display:grid;gap:4px;min-width:0}.admin-catalog-app strong{overflow-wrap:anywhere}
+.admin-catalog-app small,.admin-catalog-cards article>small{color:var(--muted);font-size:11px}
+.admin-app-state{display:inline-block;white-space:nowrap;padding:4px 8px;border:1px solid var(--line);border-radius:7px;font-size:11px}
+.admin-app-state.state-published{color:var(--green)}.admin-app-state.state-pending{color:#a76e15}
+.admin-catalog-actions{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.admin-catalog-actions button,.admin-catalog-actions a,.admin-app-more summary{font-size:11px;padding:7px 9px;white-space:nowrap}
+.admin-app-more summary{cursor:pointer;border:1px solid var(--line);border-radius:7px}
+.admin-app-more>div{display:grid;gap:4px;margin-top:5px}
+.admin-catalog-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-catalog-cards article{display:grid;gap:12px;border:1px solid var(--line);border-radius:10px;padding:13px;min-width:0}
+.admin-catalog-card-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.admin-catalog-card-heading .admin-catalog-app{flex:1}
+.admin-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.admin-task-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:right}.admin-task-list button b{color:var(--green);font-size:1.2rem}
+@media(max-width:750px){.admin-catalog-filters{grid-template-columns:1fr 1fr}.admin-catalog-filters .admin-search{grid-column:1/-1}.admin-catalog-cards,.admin-task-list{grid-template-columns:1fr}}

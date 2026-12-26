@@ -20,7 +20,7 @@ export function fetchAdminRows(supabase) {
       supabase.from('app_transfer_requests').select('*,app:apps(name,listing_source),developer:developers(id,full_name,organization_name)').eq('status','pending').order('created_at'),
       supabase.from('app_reports').select('*,app:apps(name)').in('status',['open','reviewing']).order('created_at'),
       supabase.from('app_versions').select('*,app:apps(name)').eq('status','pending').order('created_at'),
-      supabase.from('apps').select('id,name,slug,status,listing_source,is_featured,created_at,developer:developers(full_name,organization_name)').order('created_at',{ascending:false}),
+      supabase.from('apps').select('id,name,slug,status,listing_source,is_featured,created_at,updated_at,icon_url,category_id,original_developer_name,app_categories(category_id),developer:developers(full_name,organization_name)').order('created_at',{ascending:false}),
       supabase.from('categories').select('id,name_ar,slug,icon,sort_order,is_active').order('sort_order'),
       supabase.from('developers').select('*').order('created_at',{ascending:false}),
       supabase.from('profiles').select('id,full_name,role,created_at').order('created_at',{ascending:false}),

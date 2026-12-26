@@ -13,7 +13,7 @@ import {AdminMediaImage,ManualImageUploads} from './components/ManualImageUpload
 import {prepareAppMedia,ensureImageSchema,imageWorkPending,galleryWorkPending} from './features/imageStorage.js'
 import { applyStoreUpdate, mergeNewAppStoreDraft, importableTextFields, splitImageLinks, supportedStoreUrl, storeListingKey } from './features/mediaImport.js'
 import { getDownloadClientToken } from './features/downloadSafety.js'
-import {publishHostedApk} from './features/apkPublication.js'
+import {publishHostedApk,publishTrustedApk} from './features/apkPublication.js'
 import { uploadApk, apkExists, isR2Path, r2DownloadUrl } from './features/apkStorage.js'
 import { ApkStorageUsage } from './components/ApkStorageUsage.jsx'
 import { InformationPage } from './pages/InformationPage.jsx'
@@ -331,7 +331,7 @@ export default function App() {
       setMyAppsStatus('loading')
       try{
         const [a,c,t]=await Promise.all([
-          supabase.from('apps').select('*,category:categories!apps_category_id_fkey(name_ar,slug),app_platforms(*),app_download_sources(id,status,platform,version_name,created_at,published_at)').eq('developer_id',developer.id).order('created_at',{ascending:false}),
+          supabase.from('apps').select('*,category:categories!apps_category_id_fkey(name_ar,slug),app_platforms(*),app_download_sources(id,status,source_type,created_by,platform,version_name,created_at,published_at)').eq('developer_id',developer.id).order('created_at',{ascending:false}),
           supabase.from('app_change_requests').select('id,app_id,status,admin_note,created_at').eq('submitted_by',session.user.id).order('created_at',{ascending:false}),
           supabase.from('app_transfer_requests').select('id,app_id,status,admin_note,created_at').eq('requested_by',session.user.id).order('created_at',{ascending:false})
         ])
@@ -517,20 +517,26 @@ export default function App() {
       catch(error){setMessage('تم حفظ التطبيق، لكن تعذر رفع APK. أعد رفعه من مصادر التنزيل: '+error.message);return}
       sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,...(isAdmin?apkMetadataFields(form.apk_file,apkMetadata?.file===form.apk_file?apkMetadata.data:null):{}),version_name:form.version_name.trim()||(isAdmin&&apkMetadata?.file===form.apk_file?apkMetadata.data?.versionName:null)||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     }
+    let savedSources=[]
     if(sources.length){
-      const {error:sourceError}=await supabase.from('app_download_sources').insert(sources)
+      const {error:sourceError,data}=await supabase.from('app_download_sources').insert(sources).select('id,source_type')
+      savedSources=data||[]
       if(sourceError){setMessage('تم حفظ التطبيق، لكن تعذر تسجيل مصدر APK. استخدم إدارة التطبيق الموجود بدلاً من إنشاء نسخة أخرى: '+sourceError.message);return}
     }
     if(isAdmin){
       const {data:published,error:publicationError}=await supabase.from('apps').update({status:'published'}).eq('id',created.id).eq('status','draft').select('id').maybeSingle()
       if(publicationError||!published){setMessage('حُفظت مسودة التطبيق، لكن تعذر إتمام نشرها. افتحها في إدارة التطبيقات.');return}
     }
-    let directPublished=false
-    if(!isAdmin&&trustedDeveloper(developer)&&!form.apk_file){
-      try{await confirmedRpc(supabase,'trusted_publish_app',{p_app_id:created.id},created.id);directPublished=true}catch{ /* pending remains available for admin review */ }
+    let directPublished=false,directUncertain=false,cleanupPending=0
+    if(!isAdmin&&trustedDeveloper(developer)){
+      try{
+        if(form.apk_file){const result=await publishTrustedApk(supabase,savedSources.find(s=>s.source_type==='hosted_file')?.id);cleanupPending=result.cleanupPending}
+        else await confirmedRpc(supabase,'trusted_publish_app',{p_app_id:created.id},created.id)
+        directPublished=true
+      }catch{directUncertain=true}
     }
     finished=true
-    setMessage(directPublished?'تم نشر التطبيق وروابطه مباشرة بحساب المطور الموثوق.':isAdmin?(form.apk_file?'تم نشر التطبيق وملف APK دون فحص.':'تمت إضافة التطبيق ونشره.'):'تم إرسال التطبيق وروابط منصاته للمراجعة.')
+    setMessage(directPublished?(form.apk_file?'تم نشر التطبيق وملف APK مباشرة دون فحص.':'تم نشر التطبيق وروابطه مباشرة بحساب المطور الموثوق.')+(cleanupPending?' بقي تنظيف ملف قديم لدى الإدارة.':''):directUncertain?'حُفظ التطبيق، لكن تعذر تأكيد النشر المباشر. راجع حالته في لوحة المطور قبل إعادة المحاولة.':isAdmin?(form.apk_file?'تم نشر التطبيق وملف APK دون فحص.':'تمت إضافة التطبيق ونشره.'):'تم إرسال التطبيق وروابط منصاته للمراجعة.')
     setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1)
     await refreshCatalog()
     if(isAdmin)await refreshAdmin()
@@ -562,12 +568,26 @@ export default function App() {
       release_notes:versionDraft.release_notes||null,status:'pending',created_by:session.user.id
     }).select('id').single()
     if(activeUserId.current!==owner)return
-    let directPublished=false
-    if(!error&&insertedSource&&trustedDeveloper(developer)&&!versionDraft.file){try{await confirmedRpc(supabase,'trusted_publish_source',{p_source_id:insertedSource.id},insertedSource.id);directPublished=true}catch{/* admin review remains */}}
+    let directPublished=false,directUncertain=false,cleanupPending=0
+    if(!error&&insertedSource&&trustedDeveloper(developer)){
+      try{if(versionDraft.file){const result=await publishTrustedApk(supabase,insertedSource.id);cleanupPending=result.cleanupPending}
+      else await confirmedRpc(supabase,'trusted_publish_source',{p_source_id:insertedSource.id},insertedSource.id);directPublished=true}catch{directUncertain=true}
+    }
     if(activeUserId.current!==owner)return
-    setMessage(directPublished?'تم نشر رابط الإصدار مباشرة.':error?'تعذر إرسال الإصدار: '+error.message:'تم إرسال الإصدار الجديد للمراجعة، وسيبقى الإصدار المنشور متاحاً حتى الموافقة.')
+    setMessage(directPublished?(versionDraft.file?'تم نشر ملف الإصدار مباشرة دون فحص.':'تم نشر رابط الإصدار مباشرة.')+(cleanupPending?' تعذر تنظيف ملف قديم؛ يتابعه المدير.':''):directUncertain?'حُفظ المصدر، لكن تعذر تأكيد النشر المباشر. راجع حالته قبل إعادة المحاولة.':error?'تعذر إرسال الإصدار: '+error.message:'تم إرسال الإصدار الجديد للمراجعة، وسيبقى الإصدار المنشور متاحاً حتى الموافقة.')
     if(!error){setVersionTarget(null);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''});setMyAppsRetry(n=>n+1);refreshAdmin()}
     }catch{if(activeUserId.current===owner)setMessage('تعذر إرسال الطلب. حاول مجدداً.')}finally{devLock.current=false;setDevBusy(false)}
+  }
+
+  async function retryTrustedApk(source){
+    if(devLock.current||!trustedDeveloper(developer)||!session||source?.status!=='pending'||source.source_type!=='hosted_file'||source.created_by!==session.user.id)return
+    devLock.current=true;setDevBusy(true)
+    const owner=session.user.id
+    try{
+      const result=await publishTrustedApk(supabase,source.id)
+      if(activeUserId.current===owner)setMessage('تم نشر ملف APK دون فحص.'+(result.cleanupPending?' بقي تنظيف ملف قديم لدى الإدارة.':''))
+    }catch{if(activeUserId.current===owner)setMessage('تعذر تأكيد النشر المباشر. راجع حالة المصدر أو اطلب مراجعة المدير.')}
+    finally{if(activeUserId.current===owner){setMyAppsRetry(n=>n+1);refreshCatalog();setDevBusy(false)}devLock.current=false}
   }
 
   async function submitChange(e,app) {
@@ -1053,13 +1073,13 @@ export default function App() {
       </fieldset>
       {isAdmin&&<AdminDraftPreview draft={form} platformNames={platformNames}/>}
       <div className="notice">{isAdmin?'سيتم نشر التطبيق مباشرة من حساب الإدارة.':'لن يظهر التطبيق للزوار حتى تراجعه الإدارة وتوافق عليه.'} يمكن الجمع بين رابط المتجر وملف APK. {isAdmin?'ينشر الملف دون فحص.':'يبقى الملف بانتظار اعتماد الإدارة.'}</div>
-      {submitBusy&&apkUploadProgress!==null&&<div role="status">رفع APK: {apkUploadProgress}% <progress max={100} value={apkUploadProgress}/></div>}<button className="primary" disabled={submitBusy||newAppImporting||apkMetadataPending}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':trustedDeveloper(developer)&&!form.apk_file?'حفظ ونشر الروابط':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
+      {submitBusy&&apkUploadProgress!==null&&<div role="status">رفع APK: {apkUploadProgress}% <progress max={100} value={apkUploadProgress}/></div>}<button className="primary" disabled={submitBusy||newAppImporting||apkMetadataPending}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':trustedDeveloper(developer)?'حفظ ونشر التطبيق':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
     {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} updates={updates} message={message}/>}
     {route==='favorites'&&<FavoritesPage key={session?.user?.id||'guest'} authReady={authReady} session={session} favorites={favoriteState} apps={apps} catalogLoading={loading} catalogError={catalogError} onRetryCatalog={refreshCatalog} onLogin={requestLogin} device={devicePlatform}/>}
     {route==='updates'&&<UpdatesPage session={session} authReady={authReady} updates={updates} loading={loading} catalogError={catalogError} onRetryCatalog={refreshCatalog} onLogin={requestLogin}/>}
-    {route==='dashboard'&&session&&developer&&<main className="inner">{!authReady?<div className="panel" role="status">جارٍ تحميل الحساب...</div>:<><div className="page-title"><h1>لوحة المطور</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p>{trustedDeveloper(developer)&&<p className="notice">حساب موثوق: تنشر الروابط مباشرة بعد حفظها. ملفات APK المرفوعة تحتاج اعتماد الإدارة حالياً.</p>}<a className="back" href="#/account">← الحساب الشخصي</a></div>{!isApprovedDeveloper?<section className="panel"><p>حساب المطور غير معتمد حالياً.</p><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a></section>:<>
+    {route==='dashboard'&&session&&developer&&<main className="inner">{!authReady?<div className="panel" role="status">جارٍ تحميل الحساب...</div>:<><div className="page-title"><h1>لوحة المطور</h1><p>تابع تطبيقاتك وإصداراتها وطلبات النقل والتعديلات.</p>{trustedDeveloper(developer)&&<p className="notice">حساب موثوق: تنشر الروابط والملفات مباشرة بعد التحقق من اكتمال رفعها. إذا تعذر التأكيد، راجع حالة المصدر؛ لا يعني النشر أن الملف مفحوص.</p>}<a className="back" href="#/account">← الحساب الشخصي</a></div>{!isApprovedDeveloper?<section className="panel"><p>حساب المطور غير معتمد حالياً.</p><a className="secondary" href="#/developer">متابعة طلب الاعتماد</a></section>:<>
       <div className="stats-grid"><div><b>{myApps.length}</b><small>إجمالي التطبيقات</small></div><div><b>{myApps.filter(a=>a.status==='published').length}</b><small>منشورة</small></div><div><b>{myApps.filter(a=>a.status==='pending').length}</b><small>قيد المراجعة</small></div></div>
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق جديد</a><button className="secondary" onClick={()=>setMyAppsRetry(n=>n+1)}>تحديث البيانات ↻</button></div>
       <nav className="developer-tabs" aria-label="أقسام لوحة المطور">{[['apps','تطبيقاتي'],['requests','طلباتي'],['transfer','نقل تطبيق']].map(([id,label])=><button key={id} type="button" className={devTab===id?'active':''} aria-pressed={devTab===id} onClick={()=>{setDevTab(id);setDevQuery('');setDevStatus('all')}}>{label}</button>)}</nav>
@@ -1070,10 +1090,10 @@ export default function App() {
       {dashboardApps(myApps,devQuery,devStatus).map(app=><section className="panel admin-panel" key={app.id}><div className="review-row"><div><strong>{app.name}</strong><small>{app.status==='published'?'منشور':app.status==='pending'?'قيد المراجعة':app.status==='rejected'?'مرفوض':'غير منشور'} · {app.category?.name_ar}</small>{app.rejection_reason&&<p>سبب الرفض: {app.rejection_reason}</p>}</div>{app.status==='published'&&<a className="secondary" href={'#/app/'+encodeURIComponent(app.slug)}>عرض التطبيق</a>}</div>
         {['published','pending','rejected'].includes(app.status)&&<><button className="secondary" disabled={devBusy} onClick={()=>setEditTarget(editTarget===app.id?null:app.id)}>{editTarget===app.id?'إغلاق التعديل':'طلب تعديل البيانات'}</button>{editTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitChange(e,app)}><b>طلب تعديل بيانات التطبيق</b><label>الوصف المختصر<input value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).tagline} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),tagline:e.target.value}}))}/></label><label>الوصف الكامل<textarea value={(changeDrafts[app.id]||{tagline:app.tagline||'',description:app.description||''}).description} onChange={e=>setChangeDrafts(old=>({...old,[app.id]:{...(old[app.id]||{tagline:app.tagline||'',description:app.description||''}),description:e.target.value}}))}/></label><button className="secondary" disabled={devBusy||myRequests.changes.some(r=>r.app_id===app.id&&r.status==='pending')}>إرسال التعديل للمراجعة</button></form>}
         {app.status==='published'&&<>        <button className="secondary" disabled={devBusy} onClick={()=>{setVersionTarget(versionTarget===app.id?null:app.id);setVersionDraft({platform:'android',version_name:'',external_url:'',file:null,release_notes:''})}}>إضافة إصدار جديد</button>
-        {versionTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitVersion(e,app)}><label>المنصة<select value={versionDraft.platform} onChange={e=>setVersionDraft({...versionDraft,platform:e.target.value,file:null})}><option value="android">Android</option><option value="ios">Apple</option><option value="web">ويب</option></select></label><label>رقم الإصدار<input value={versionDraft.version_name} onChange={e=>setVersionDraft({...versionDraft,version_name:e.target.value})}/></label><label>رابط ملف خارجي<input type="url" value={versionDraft.external_url} onChange={e=>setVersionDraft({...versionDraft,external_url:e.target.value})}/></label>{versionDraft.platform==='android'&&<label>أو رفع ملف<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setVersionDraft({...versionDraft,file:e.target.files?.[0]||null})}/></label>}<label>ملاحظات التحديث<textarea value={versionDraft.release_notes} onChange={e=>setVersionDraft({...versionDraft,release_notes:e.target.value})}/></label><button className="primary" disabled={devBusy}>إرسال الإصدار للمراجعة</button></form>}
+        {versionTarget===app.id&&<form className="form inline-form" onSubmit={e=>submitVersion(e,app)}><label>المنصة<select value={versionDraft.platform} onChange={e=>setVersionDraft({...versionDraft,platform:e.target.value,file:null})}><option value="android">Android</option><option value="ios">Apple</option><option value="web">ويب</option></select></label><label>رقم الإصدار<input value={versionDraft.version_name} onChange={e=>setVersionDraft({...versionDraft,version_name:e.target.value})}/></label><label>رابط ملف خارجي<input type="url" value={versionDraft.external_url} onChange={e=>setVersionDraft({...versionDraft,external_url:e.target.value})}/></label>{versionDraft.platform==='android'&&<label>أو رفع ملف<input type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream" onChange={e=>setVersionDraft({...versionDraft,file:e.target.files?.[0]||null})}/></label>}<label>ملاحظات التحديث<textarea value={versionDraft.release_notes} onChange={e=>setVersionDraft({...versionDraft,release_notes:e.target.value})}/></label><button className="primary" disabled={devBusy}>{trustedDeveloper(developer)?'حفظ ونشر الإصدار':'إرسال الإصدار للمراجعة'}</button></form>}
         </>}
       </>}
-      {app.app_download_sources?.length>0&&<details className="developer-release-list"><summary>الإصدارات ومصادر التنزيل ({app.app_download_sources.length})</summary>{app.app_download_sources.map(r=><div key={r.id}>{platformNames[r.platform]} · {r.version_name||'بدون رقم إصدار'} · {developerStatus[r.status]||r.status}</div>)}</details>}
+      {app.app_download_sources?.length>0&&<details className="developer-release-list"><summary>الإصدارات ومصادر التنزيل ({app.app_download_sources.length})</summary>{app.app_download_sources.map(r=><div key={r.id}>{platformNames[r.platform]} · {r.version_name||'بدون رقم إصدار'} · {developerStatus[r.status]||r.status}{trustedDeveloper(developer)&&r.status==='pending'&&r.source_type==='hosted_file'&&r.created_by===session.user.id&&['pending','published'].includes(app.status)&&<button type="button" className="secondary" disabled={devBusy} onClick={()=>retryTrustedApk(r)}>إعادة محاولة النشر</button>}</div>)}</details>}
       </section>)}{!dashboardApps(myApps,devQuery,devStatus).length&&<div className="empty">لا توجد تطبيقات مطابقة.</div>}</>}
       {devTab==='requests'&&<section className="panel admin-panel"><h2>حالة الطلبات</h2>{requestRows(myRequests.changes,myRequests.transfers,[...apps,...myApps]).map(r=><div className="review-row" key={r.id}><div><strong>{r.name}</strong><small>{r.kind} · {new Date(r.created_at).toLocaleDateString('ar')}</small>{r.admin_note&&<p>{r.admin_note}</p>}</div><span className="developer-status">{developerStatus[r.status]||r.status}</span></div>)}{!myRequests.changes.length&&!myRequests.transfers.length&&<p>لم ترسل طلبات بعد.</p>}</section>}
       {devTab==='transfer'&&<section className="panel admin-panel"><b>تطبيقات أضافتها الإدارة ويمكنك طلب نقلها إلى حسابك</b>{dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).map(app=><div className="review-row" key={app.id}><div><strong>{app.name}</strong><small>الناشر الحالي: متجر تطبيقات سوريا</small></div><button className="secondary" disabled={devBusy||myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')} onClick={()=>requestTransfer(app)}>{myRequests.transfers.some(r=>r.app_id===app.id&&r.status==='pending')?'قيد المراجعة':'طلب نقل التطبيق'}</button></div>)}{!dashboardApps(apps.filter(a=>a.listing_source==='admin'&&!a.developer_id),devQuery).length&&<p>لا توجد تطبيقات إدارية مطابقة.</p>}</section>}</>}

@@ -37,12 +37,13 @@ pg createdb -U postgres "$restored"
 pg pg_restore -U postgres -d "$restored" --exit-on-error < "$dump"
 test "$(catalog_digest "$restored")" = "$digest"
 echo 'Synthetic pre-v2 backup restored and matched'
-for path in v2_download_sources v2_image_media v2_apk_metadata v2_admin_bulk v2_staff_trust_audit; do
+for path in v2_download_sources v2_image_media v2_apk_metadata v2_admin_bulk v2_staff_trust_audit v2_trusted_apk; do
   sql "$restored" < "supabase/$path.sql"
 done
 sql "$restored" < supabase/tests/isolated/v2_assertions.sql
 sql "$restored" < supabase/tests/isolated/v2_admin_bulk_assertions.sql
 sql "$restored" < supabase/tests/isolated/v2_staff_assertions.sql
+sql "$restored" < supabase/tests/isolated/v2_trusted_apk_assertions.sql
 # Race two distinct valid pending sources. Both transactions may commit but
 # the app row lock and partial unique index must leave exactly one active source.
 race_publish(){

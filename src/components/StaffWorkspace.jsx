@@ -26,12 +26,12 @@ export function DeveloperTrustEditor({client,developer,onChanged}){
   if(developer.status!=='approved')return null
   async function save(verified,trusted){
     if(lock.current)return
-    if(!window.confirm(trusted?'السماح للمطور الموثق بنشر روابط تطبيقاته مباشرة؟':'تغيير حالة توثيق أو ثقة المطور؟'))return
+    if(!window.confirm(trusted?'السماح للمطور الموثق بنشر تطبيقاته وروابطها وملفاتها مباشرة؟':'تغيير حالة توثيق أو ثقة المطور؟'))return
     lock.current=true;setBusy(true);setMessage('')
     try{await confirmedRpc(client,'set_developer_trust',{p_id:developer.id,p_verified:verified,p_trusted:trusted},developer.id);await onChanged()}
     catch(e){setMessage('تعذر حفظ الحالة: '+e.message)}finally{setBusy(false);lock.current=false}
   }
-  return <div className="review-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>save(!developer.is_verified,false)}>{developer.is_verified?'إلغاء التوثيق':'توثيق المطور'}</button>{developer.is_verified&&<button type="button" className="secondary" disabled={busy} onClick={()=>save(true,!developer.is_trusted)}>{developer.is_trusted?'إلغاء النشر المباشر':'السماح بالنشر المباشر'}</button>}{developer.is_trusted&&<small>ناشر موثوق للروابط</small>}{message&&<small role="status">{message}</small>}</div>
+  return <div className="review-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>save(!developer.is_verified,false)}>{developer.is_verified?'إلغاء التوثيق':'توثيق المطور'}</button>{developer.is_verified&&<button type="button" className="secondary" disabled={busy} onClick={()=>save(true,!developer.is_trusted)}>{developer.is_trusted?'إلغاء النشر المباشر':'السماح بالنشر المباشر'}</button>}{developer.is_trusted&&<small>ناشر موثوق</small>}{message&&<small role="status">{message}</small>}</div>
 }
 const entityLabels={apps:'التطبيقات',app_download_sources:'مصادر التنزيل',app_versions:'الإصدارات',app_platforms:'المنصات',app_screenshots:'اللقطات',app_categories:'تصنيفات التطبيقات',app_tags:'وسوم التطبيقات',categories:'التصنيفات',tags:'الوسوم',developers:'المطورون',store_staff:'صلاحيات الموظفين',app_reports:'البلاغات',app_change_requests:'طلبات التعديل',app_transfer_requests:'طلبات النقل',store_home_settings:'الرئيسية',promoted_apps:'الترويج'}
 export function AdminActivity({client,users,apps}){

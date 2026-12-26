@@ -32,3 +32,11 @@ export async function cleanupRetiredApk(client,source){
   const marked=await client.from('app_download_sources').update({storage_deleted_at:new Date().toISOString()}).eq('id',source.id).eq('status','archived').is('storage_deleted_at',null).select('id').maybeSingle()
   if(marked.error||!marked.data)throw Error('حُذف الملف؛ تعذر تأكيد تسجيل الحذف')
 }
+
+// The Worker verifies existence and signs the DB request; the browser never receives a proof.
+export async function publishTrustedApk(client,sourceId,{request=r2Request}={}){
+  if(!sourceId)throw Error('المصدر غير متاح')
+  const result=await request(client,'/trusted-publish-apk?source='+encodeURIComponent(sourceId),{method:'POST',signal:AbortSignal.timeout(45000)})
+  if(result?.publishedId!==sourceId||!Number.isSafeInteger(result.cleanupPending)||result.cleanupPending<0)throw Error('تعذر تأكيد النشر')
+  return result
+}

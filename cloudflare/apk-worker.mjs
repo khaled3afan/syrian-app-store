@@ -1,3 +1,4 @@
+import {apkProof} from './trusted-apk.mjs'
 import {checkTrustedLink} from './link-check.mjs'
 import { DurableObject } from 'cloudflare:workers'
 
@@ -57,6 +58,10 @@ export class ApkQuota extends DurableObject {
     })
   }
   session(path){return this.ctx.storage.sql.exec('SELECT * FROM multipart WHERE path=?',path).toArray()[0]}
+  verifiedUpload(path,size){
+    const reservation=this.ctx.storage.sql.exec('SELECT bytes FROM reservations WHERE path=?',path).toArray()[0]
+    return reservation?.bytes===size&&this.canDelete(path)
+  }
   canDelete(path){
     const row=this.session(path)
     return !this.active.has(path)&&(!row||row.state==='complete')
@@ -178,6 +183,40 @@ async function sb(env,route,token,params={}){
   if(!r.ok)fail(token&&r.status===401?401:503,'تعذر التحقق من الصلاحيات')
   return r.json()
 }
+async function sbRpc(env,who,name,args){
+  const r=await fetch(new URL('/rest/v1/rpc/'+name,env.SUPABASE_URL),{method:'POST',headers:{apikey:env.SUPABASE_KEY,Authorization:'Bearer '+who.token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(args),cache:'no-store',signal:AbortSignal.timeout(12000)})
+  if(!r.ok)fail(r.status===401||r.status===403?403:409,'تعذر تأكيد عملية النشر؛ راجع حالة المصدر')
+  return r.json()
+}
+async function trustedApkPublication(env,who,sourceId){
+  if(!validId(sourceId))fail(400,'المصدر غير صالح')
+  if(!/^[0-9a-f]{64}$/i.test(env.TRUSTED_APK_HMAC_KEY||''))fail(503,'النشر المباشر للملفات غير مهيأ')
+  const [source]=await sb(env,'/rest/v1/app_download_sources',who.token,{id:'eq.'+sourceId,status:'eq.pending',source_type:'eq.hosted_file',select:'id,app_id,storage_path,created_by,platform',limit:'1'})
+  if(!source||source.created_by!==who.id||source.platform!=='android'||!validId(source.app_id)||!validPath(source.storage_path)||!ownedMultipartPath(source.storage_path,who.id,source.app_id))fail(403,'المصدر غير متاح')
+  const [app]=await sb(env,'/rest/v1/apps',who.token,{id:'eq.'+source.app_id,select:'id,developer_id,submitted_by,listing_source,status',limit:'1'})
+  if(!app||app.listing_source!=='developer'||!['pending','published'].includes(app.status)||!validId(app.developer_id)||(app.status==='pending'&&app.submitted_by!==who.id))fail(403,'التطبيق غير متاح')
+  const [dev]=await sb(env,'/rest/v1/developers',who.token,{id:'eq.'+app.developer_id,user_id:'eq.'+who.id,status:'eq.approved',is_trusted:'eq.true',is_verified:'eq.true',select:'id',limit:'1'})
+  if(!dev)fail(403,'النشر المباشر للناشر الموثوق فقط')
+  const path=source.storage_path,object=await env.APKS.head(path),ledger=quota(env)
+  if(!object||!validApkSize(object.size)||!await ledger.verifiedUpload(path,object.size))fail(409,'تعذر التحقق من اكتمال الملف في التخزين')
+  const args={p_app_id:app.id,p_source_id:sourceId,p_path:path,p_size:object.size,...await apkProof(env.TRUSTED_APK_HMAC_KEY,'publish',who.id,app.id,sourceId,path,object.size)}
+  const result=await sbRpc(env,who,'trusted_publish_hosted_apk',args)
+  if(result?.published_id!==sourceId||!Array.isArray(result.retired))fail(503,'تعذر تأكيد النشر')
+  let cleanupPending=0
+  for(const old of result.retired){
+    if(old.storage_deleted_at)continue
+    try{
+      // No client-supplied archive path; database-issued immutable retired rows only.
+      if(!validId(old.id)||old.status!=='archived'||!validPath(old.storage_path)||old.storage_path===path||old.storage_path.split('/')[1]!==app.id||!await ledger.canDelete(old.storage_path))throw Error('manual cleanup')
+      await env.APKS.delete(old.storage_path)
+      if(await env.APKS.head(old.storage_path))throw Error('delete not confirmed')
+      await ledger.release(old.storage_path)
+      const marked=await sbRpc(env,who,'trusted_mark_apk_deleted',{p_app_id:app.id,p_source_id:old.id,p_path:old.storage_path,...await apkProof(env.TRUSTED_APK_HMAC_KEY,'cleanup',who.id,app.id,old.id,old.storage_path,0)})
+      if(marked!==old.id)throw Error('cleanup not confirmed')
+    }catch{cleanupPending++}
+  }
+  return {publishedId:sourceId,cleanupPending}
+}
 async function identity(req,env){
   const auth=req.headers.get('Authorization')
   if(!auth?.startsWith('Bearer '))fail(401,'سجّل الدخول أولاً')
@@ -234,6 +273,7 @@ async function handle(req,env){
     return new Response(object.body,{headers:{'Content-Type':mediaMime(path),'Content-Length':String(object.size),'Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}})
   }
   const who=await identity(req,env)
+  if(req.method==='POST'&&u.pathname==='/trusted-publish-apk')return json(await trustedApkPublication(env,who,u.searchParams.get('source')))
   if(req.method==='POST'&&u.pathname==='/check-link'){
     if(!who.admin)fail(403,'غير مصرح')
     let body
@@ -331,6 +371,8 @@ async function handle(req,env){
     const rows=await sb(env,'/rest/v1/app_download_sources',who.token,{storage_path:'eq.'+path,select:'id,status',status:'neq.archived',limit:'1'})
     // All references must first be archived; never erase a live or pending source.
     if(rows.length)fail(409,'أرشف كل مصادر الملف قبل حذفه')
+    const archived=await sb(env,'/rest/v1/app_download_sources',who.token,{storage_path:'eq.'+path,status:'eq.archived',select:'id',limit:'1'})
+    if(!archived.length)fail(409,'لا يوجد مصدر مؤرشف لهذا الملف؛ تنظيف الملفات اليتيمة يحتاج مساراً منفصلاً')
     if(!await quota(env).canDelete(path))fail(409,'الرفع المجزأ لم يكتمل بعد')
     await env.APKS.delete(path)
     await quota(env).release(path)

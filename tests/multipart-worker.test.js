@@ -11,6 +11,7 @@ const script=(await readFile(new URL('../cloudflare/apk-worker.mjs',import.meta.
   .replace("'./multipart.mjs'",JSON.stringify(new URL('../cloudflare/multipart.mjs',import.meta.url).href))
   .replace("'./media.mjs'",JSON.stringify(new URL('../cloudflare/media.mjs',import.meta.url).href))
   .replace("'./link-check.mjs'",JSON.stringify(new URL('../cloudflare/link-check.mjs',import.meta.url).href))
+  .replace("'./trusted-apk.mjs'",JSON.stringify(new URL('../cloudflare/trusted-apk.mjs',import.meta.url).href))
 const {ApkQuota,default:worker}=await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))
 const id='00000000-0000-4000-8000-000000000001'
 const other='00000000-0000-4000-8000-000000000002'
@@ -212,4 +213,40 @@ test('link check route is admin-only, bounded and cannot request arbitrary desti
     assert.deepEqual(await (await worker.fetch(request('https://t.me/test'),env)).json(),{state:'responsive',status:200})
     assert.equal(external,1)
   }finally{globalThis.fetch=originalFetch}
+})
+test('trusted publication checks R2 and reservation, never deletes until confirmed RPC response',async()=>{
+  const {ledger,db,objects,bucket}=fake()
+  const old=id+'/'+id+'/r2/'+id+'.apk'
+  const secret='ab'.repeat(32),calls=[]
+  bucket.delete=async key=>{calls.push('delete:'+key);objects.delete(key)}
+  const env={SUPABASE_URL:'https://db.test',SUPABASE_KEY:'test-key',STORE_ORIGIN:'https://store.test',TRUSTED_APK_HMAC_KEY:secret,QUOTA:{getByName:()=>ledger},APKS:bucket}
+  const original=globalThis.fetch
+  let trusted=true,confirm=false
+  globalThis.fetch=async(input,opts)=>{
+    const u=new URL(input)
+    if(u.pathname==='/auth/v1/user')return Response.json({id})
+    if(u.pathname==='/rest/v1/profiles')return Response.json([{role:'user'}])
+    if(u.pathname==='/rest/v1/app_download_sources')return Response.json([{id:other,app_id:id,storage_path:path,created_by:id,platform:'android'}])
+    if(u.pathname==='/rest/v1/apps')return Response.json([{id,developer_id:other,submitted_by:id,status:'published',listing_source:'developer'}])
+    if(u.pathname==='/rest/v1/developers')return Response.json(trusted?[{id:other}]:[])
+    if(u.pathname==='/rest/v1/rpc/trusted_publish_hosted_apk'){
+      const args=JSON.parse(opts.body)
+      assert.equal(args.p_path,path);assert.equal(args.p_size,12345);assert.match(args.p_mac,/^[0-9a-f]{64}$/);calls.push('publish')
+      return confirm?Response.json({published_id:other,retired:[{id,storage_path:old,status:'archived'}]}):Response.json({error:'conflict'},{status:409})
+    }
+    if(u.pathname==='/rest/v1/rpc/trusted_mark_apk_deleted'){assert.equal(JSON.parse(opts.body).p_path,old);calls.push('mark');return Response.json(id)}
+    throw Error('unexpected '+u.pathname)
+  }
+  const req=()=>new Request('https://worker.test/trusted-publish-apk?source='+other,{method:'POST',headers:{Authorization:'Bearer test'}})
+  try{
+    assert.equal((await worker.fetch(req(),env)).status,409)
+    objects.set(path,{size:12345});objects.set(old,{size:4567});ledger.reserve(path,12345);ledger.reserve(old,4567)
+    trusted=false;assert.equal((await worker.fetch(req(),env)).status,403);trusted=true
+    assert.equal((await worker.fetch(req(),env)).status,409)
+    assert.deepEqual(calls,['publish']);assert.ok(objects.has(old))
+    confirm=true
+    const response=await worker.fetch(req(),env)
+    assert.equal(response.status,200);assert.deepEqual(await response.json(),{publishedId:other,cleanupPending:0})
+    assert.deepEqual(calls,['publish','publish','delete:'+old,'mark']);assert.equal(objects.has(old),false);assert.ok(objects.has(path))
+  }finally{globalThis.fetch=original;db.close()}
 })

@@ -18,6 +18,7 @@ sql "$db" < supabase/tests/isolated/baseline_privacy.sql
 for path in direct_apk_publication prevent_duplicate_app_names home_settings admin_delete_archived_apks; do
   sql "$db" < "supabase/$path.sql"
 done
+sql "$db" < supabase/tests/isolated/baseline_grants.sql
 sql "$db" < supabase/tests/duplicate_app_names.sql
 sql "$db" < supabase/tests/security_roles.sql
 sql "$db" < supabase/tests/isolated/seed.sql

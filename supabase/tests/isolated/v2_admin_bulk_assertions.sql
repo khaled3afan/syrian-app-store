@@ -97,6 +97,7 @@ begin
     or not exists(select 1 from public.app_download_sources where app_id=app and status='published' and storage_path is not null)
     or not exists(select 1 from public.apps where id=app and slug='synthetic-fixture')
     then raise exception 'archive destroyed data or not atomic'; end if;
+  perform set_config('request.jwt.claim.sub','',true);
   execute 'reset role';
   execute 'set local role anon';
   if exists(select 1 from public.apps where id in(app,pending_app)) or exists(select 1 from public.app_download_sources where app_id in(app,pending_app)) then raise exception 'archived data visible to anon'; end if;

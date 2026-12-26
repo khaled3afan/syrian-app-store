@@ -382,7 +382,7 @@ async function handle(req,env){
 }
 export default {async fetch(req,env){
   const origin=req.headers.get('Origin')
-  const allow=origin===env.STORE_ORIGIN
+  const allow=origin!==null&&(origin===env.STORE_ORIGIN||origin===env.STORE_PAGES_ORIGIN)
   const cors={'Vary':'Origin',...(allow?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'}:{})}
   if(req.method==='OPTIONS')return new Response(null,{status:allow?204:403,headers:cors})
   let res

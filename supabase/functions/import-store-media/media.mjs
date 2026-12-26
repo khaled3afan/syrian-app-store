@@ -65,6 +65,34 @@ function metaImage(html){
   }
   return ''
 }
+// Only listing-specific structured fields. Return plain text, never HTML.
+function plainText(value,limit=12000){
+  if(typeof value!=='string')return ''
+  return value.replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/p>/gi,'\n').replace(/<[^>]*>/g,'')
+    .replace(/&(amp|quot|apos|lt|gt|nbsp|#39);/gi,(_,key)=>({'amp':'&','quot':'"','apos':"'",'lt':'<','gt':'>','nbsp':' ','#39':"'"})[key.toLowerCase()])
+    .trim().slice(0,limit)
+}
+export function parseGoogleMetadata(html){
+  for(const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)){
+    if(attrs(match[1]).type!=='application/ld+json')continue
+    try{
+      const data=JSON.parse(match[2])
+      const items=Array.isArray(data)?data:(Array.isArray(data?.['@graph'])?data['@graph']:[data])
+      const item=items.find(x=>['SoftwareApplication','MobileApplication'].includes(x?.['@type']))
+      if(!item)continue
+      const description=plainText(item.description)
+      const summary=[...html.matchAll(/<meta\b[^>]*>/gi)].map(m=>attrs(m[0])).find(a=>a.name==='description'||a.property==='og:description')
+      const tagline=plainText(summary?.content,300)
+      return {name:plainText(item.name,200),description,original_developer_name:plainText(item.author?.name||item.publisher?.name,200),...(tagline&&tagline!==description?{tagline}:{})}
+    }catch{/* unsupported markup */}
+  }
+  return {}
+}
+export function parseAppleMetadata(data,id){
+  const item=data?.results?.find(x=>String(x.trackId)===String(id))
+  if(!item)return {}
+  return {name:plainText(item.trackName,200),description:plainText(item.description),original_developer_name:plainText(item.sellerName||item.artistName,200),version_name:plainText(item.version,80),package_id:plainText(item.bundleId,255)}
+}
 export function parseGoogleMedia(html){
   const shots=[]
   let icon=''
@@ -126,16 +154,25 @@ async function fetchText(url,fetchImpl){
 }
 export async function getStoreMedia(value,fetchImpl=fetch){
   const link=parseStoreLink(value)
-  if(link.store==='google')return {...parseGoogleMedia(await fetchText(link.url,fetchImpl)),store:link.store}
-  let result={icon_url:'',screenshots:[]},failure=null
+  if(link.store==='google'){
+    const html=await fetchText(link.url,fetchImpl)
+    let metadata=parseGoogleMetadata(html)
+    try{
+      const arabic=new URL(link.url);arabic.searchParams.set('hl','ar')
+      const localized=parseGoogleMetadata(await fetchText(arabic.href,fetchImpl))
+      metadata={...metadata,...Object.fromEntries(Object.entries(localized).filter(([,v])=>v))}
+    }catch{/* original listing remains available */}
+    return {...parseGoogleMedia(html),metadata:{...metadata,package_id:link.id},store:link.store}
+  }
+  let result={icon_url:'',screenshots:[],metadata:{}},failure=null
   try{
     const data=JSON.parse(await fetchText('https://itunes.apple.com/lookup?id='+link.id+'&country='+link.country,fetchImpl))
-    result=parseAppleLookup(data,link.id)
+    result={...parseAppleLookup(data,link.id),metadata:parseAppleMetadata(data,link.id)}
   }catch(error){failure=error}
   if(!result.screenshots.length){
     try{
       const fallback=parseApplePage(await fetchText(link.url,fetchImpl),link.id)
-      result={icon_url:result.icon_url||fallback.icon_url,screenshots:fallback.screenshots}
+      result={...result,icon_url:result.icon_url||fallback.icon_url,screenshots:fallback.screenshots}
     }catch(error){failure=error}
   }
   if(!result.icon_url&&!result.screenshots.length&&failure)throw failure

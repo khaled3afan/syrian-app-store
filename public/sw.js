@@ -9,6 +9,6 @@ self.addEventListener('activate',event=>{
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('syrian-store-offline-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))
 })
 self.addEventListener('fetch',event=>{
-  if(event.request.method!=='GET'||event.request.mode!=='navigate'||!event.request.url.startsWith(self.registration.scope))return
+  if(new URL(event.request.url).search||event.request.method!=='GET'||event.request.mode!=='navigate'||!event.request.url.startsWith(self.registration.scope))return
   event.respondWith(fetch(event.request).catch(async()=>await caches.match(offline)||Response.error()))
 })

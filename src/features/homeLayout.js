@@ -1,3 +1,4 @@
+import {categoryMatches} from './categoryHierarchy.js'
 import {appPlatforms} from './catalog.js'
 
 export const HOME_SECTION_ORDER=['featured','categories','recommended','collections','web','popular','new']
@@ -58,7 +59,7 @@ export function collectionApps(collection,apps,categories){
   if(collection.appIds.length)return collection.appIds.map(id=>apps.find(a=>a.id===id)).filter(Boolean)
   const category=categories.find(c=>c.slug===collection.slug)
   if(!category)return []
-  return apps.filter(a=>a.category?.slug===collection.slug||a.categories?.some(x=>x.slug===collection.slug)||category.id&&(a.category_id===category.id||a.category_ids?.includes(category.id)))
+  return apps.filter(a=>categoryMatches(a,collection.slug,categories))
 }
 export function customSectionApps(section,apps,categories,{trending=[],promoted=[],popular=[],newest=[]}={}){
   if(!section)return []

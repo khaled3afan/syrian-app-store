@@ -46,3 +46,11 @@ test('download sources group by platform with appropriate primary and other opti
   assert.equal(downloadGroups({app_platforms:[app.app_platforms[0]]},'auto','android').primary.length,0)
   assert.equal(buildDownloadOptions({app_platforms:[{platform:'android',store_url:'https://example.com/app'}]})[0].options[0].label,'رابط المتجر')
 })
+
+test('administrator choice takes priority only when available and compatible',()=>{
+  const app={primary_download_key:'source:old',app_platforms:[{platform:'android',store_url:'https://play.google.com/store/apps/details?id=test'},{platform:'ios',store_url:'https://apps.apple.com/us/app/id1'}],app_download_sources:[{id:'old',platform:'android',source_type:'hosted_file',storage_path:'old.apk',status:'published'}]}
+  assert.equal(downloadGroups(app,'auto','android').primary[0].options[0].key,'source:old')
+  assert.equal(downloadGroups(app,'auto','ios').primary[0].options[0].key,'store:ios')
+  app.app_download_sources[0].status='archived'
+  assert.equal(downloadGroups(app,'auto','android').primary[0].options[0].key,'store:android')
+})

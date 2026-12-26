@@ -1,3 +1,4 @@
+import {cleanRoute} from './publicRoutes.js'
 export const defaults = [
   ['خدمات حكومية','government','🏛️'],['مصارف ومحافظ','finance','💳'],['تسوق','shopping','🛍️'],
   ['توصيل ونقل','delivery','🚚'],['تعليم','education','🎓'],['أخبار وإعلام','news','📰'],
@@ -6,7 +7,7 @@ export const defaults = [
 export const platformNames = { android:'Android', ios:'Apple', web:'موقع ويب' }
 export const blankForm = () => ({
   name:'', tagline:'', description:'', category_id:'', category_ids:[], icon_url:'', website_url:'',
-  original_developer_name:'', version_name:'1.0', release_notes:'', apk_url:'', apk_file:null,
+  original_developer_name:'', screenshots_text:'', slug_override:null, package_id:'', version_name:'', release_notes:'', apk_url:'', apk_file:null,
   platforms:{
     android:{enabled:true,store_url:''},
     ios:{enabled:false,store_url:''},
@@ -24,7 +25,7 @@ export const readAppRoute = (currentLocation = globalThis.location) => {
   const isExpiredRecovery = /error_code=otp_expired/i.test(authText) || (/error=access_denied/i.test(authText) && /type=recovery/i.test(authText))
   if (isRecoveryCallback || isExpiredRecovery || raw.includes('#/reset-password')) return 'reset-password'
   const routePart = raw.split('#')[1]?.replace(/^\/?/, '') || ''
-  return routePart.split(/[?&]/)[0] || 'home'
+  return routePart.split(/[?&]/)[0] || (!raw&&cleanRoute(currentLocation.pathname,import.meta.env?.BASE_URL||'/')) || 'home'
 }
 
 

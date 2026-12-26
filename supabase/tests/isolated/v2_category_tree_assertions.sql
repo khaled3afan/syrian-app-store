@@ -1,0 +1,30 @@
+begin;
+do $$
+declare root uuid:=gen_random_uuid(); child uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); rejected boolean;
+begin
+  execute 'set local role authenticated';
+  perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
+  insert into public.categories(id,name_ar,slug) values(root,'Root','tree-root'),(other,'Other','tree-other');
+  insert into public.categories(id,name_ar,slug,parent_id) values(child,'Child','tree-child',root);
+  rejected:=false; begin update public.categories set parent_id=child where id=other; exception when raise_exception then rejected:=true; end;
+  if not rejected then raise exception 'grandchild allowed'; end if;
+  rejected:=false; begin update public.categories set parent_id=other where id=root; exception when raise_exception then rejected:=true; end;
+  if not rejected then raise exception 'root with children allowed to move'; end if;
+  rejected:=false; begin update public.categories set parent_id=child where id=child; exception when raise_exception then rejected:=true; end;
+  if not rejected then raise exception 'self parent allowed'; end if;
+  rejected:=false; begin update public.categories set is_active=false where id=root; exception when raise_exception then rejected:=true; end;
+  if not rejected then raise exception 'active child under hidden root'; end if;
+  rejected:=false; begin delete from public.categories where id=root; exception when foreign_key_violation then rejected:=true; end;
+  if not rejected then raise exception 'root deleted with child'; end if;
+  update public.categories set parent_id=other where id=child;
+  if not exists(select 1 from public.categories where id=child and slug='tree-child' and parent_id=other) then raise exception 'move lost link'; end if;
+  update public.categories set is_active=false where id=child;
+  update public.categories set is_active=false where id=other;
+  rejected:=false; begin update public.categories set is_active=true where id=child; exception when raise_exception then rejected:=true; end;
+  if not rejected then raise exception 'hidden parent reactivation bypass'; end if;
+  perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',true);
+  update public.categories set parent_id=null where id=root;
+  if found then raise exception 'developer changed category'; end if;
+  if exists(select 1 from public.categories where id in (child,other)) then raise exception 'hidden categories publicly visible'; end if;
+end $$;
+rollback;

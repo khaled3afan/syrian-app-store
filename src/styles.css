@@ -1068,3 +1068,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .admin-catalog-card-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.admin-catalog-card-heading .admin-catalog-app{flex:1}
 .admin-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.admin-task-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:right}.admin-task-list button b{color:var(--green);font-size:1.2rem}
 @media(max-width:750px){.admin-catalog-filters{grid-template-columns:1fr 1fr}.admin-catalog-filters .admin-search{grid-column:1/-1}.admin-catalog-cards,.admin-task-list{grid-template-columns:1fr}}
+
+.admin-workspace[data-admin-tab="staff"] [data-admin-section="staff"],.admin-workspace[data-admin-tab="activity"] [data-admin-section="activity"]{display:block}
+
+.verified-publisher{display:inline-block;color:var(--green);font-size:.8em;font-weight:700;white-space:nowrap}

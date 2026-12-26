@@ -11,7 +11,8 @@ insert into public.apps(id,name,slug,description,submitted_by,listing_source,sta
 insert into public.app_download_sources(app_id,platform,source_type,external_url,created_by,status) values
  ('30000000-0000-4000-8000-000000000003','android','external_file','https://example.invalid/test.apk','10000000-0000-4000-8000-000000000001','pending');
 insert into public.app_platforms(app_id,platform,store_url) values
- ('30000000-0000-4000-8000-000000000005','android','https://example.invalid/duplicate');
+ ('30000000-0000-4000-8000-000000000005','android','https://example.invalid/duplicate'),
+ ('30000000-0000-4000-8000-000000000003','android',null);
 insert into public.app_download_sources(app_id,platform,source_type,storage_path,created_by,status) values
  ('30000000-0000-4000-8000-000000000003','android','hosted_file','synthetic/bulk-pending.apk','10000000-0000-4000-8000-000000000001','pending'),
  ('30000000-0000-4000-8000-000000000004','android','hosted_file','synthetic/bulk-missing.apk','10000000-0000-4000-8000-000000000001','pending');

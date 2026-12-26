@@ -538,8 +538,7 @@ export default function App() {
       if(sourceError){setMessage('تم حفظ التطبيق، لكن تعذر تسجيل مصدر APK. استخدم إدارة التطبيق الموجود بدلاً من إنشاء نسخة أخرى: '+sourceError.message);return}
     }
     if(isAdmin){
-      const {data:published,error:publicationError}=await supabase.from('apps').update({status:'published'}).eq('id',created.id).eq('status','draft').select('id').maybeSingle()
-      if(publicationError||!published){setMessage('حُفظت مسودة التطبيق، لكن تعذر إتمام نشرها. افتحها في إدارة التطبيقات.');return}
+      try{await publishCatalogApp(created.id,'draft')}catch(error){setMessage('حُفظت مسودة التطبيق، لكن تعذر إتمام نشرها. افتحها في إدارة التطبيقات.');return}
     }
     let directPublished=false,directUncertain=false,cleanupPending=0
     if(!isAdmin&&trustedDeveloper(developer)){
@@ -633,17 +632,24 @@ export default function App() {
     }catch{if(activeUserId.current===owner)setMessage('تعذر إرسال الطلب. حاول مجدداً.')}finally{devLock.current=false;setDevBusy(false)}
   }
 
-  async function approveApp(id) {
-    const now=new Date().toISOString()
-    const {error}=await supabase.from('apps').update({status:'published',reviewed_at:now,rejection_reason:null}).eq('id',id)
-    if(error){setMessage('تعذر نشر التطبيق: '+error.message);return}
-    const [versions,sources]=await Promise.all([
-      supabase.from('app_versions').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending').neq('source_type','hosted_apk'),
-      supabase.from('app_download_sources').update({status:'published',published_at:now}).eq('app_id',id).eq('status','pending').eq('source_type','external_file')
+  async function publishCatalogApp(id,status) {
+    const [linksResult,sourcesResult]=await Promise.all([
+      boundedRequest(signal=>supabase.from('app_platforms').select('platform,store_url,website_url').eq('app_id',id).abortSignal(signal)),
+      boundedRequest(signal=>supabase.from('app_download_sources').select('platform,source_type,status,external_url,storage_path').eq('app_id',id).abortSignal(signal))
     ])
-    const followupErrors=[versions.error&&('الإصدارات: '+versions.error.message),sources.error&&('مصادر التنزيل: '+sources.error.message)].filter(Boolean)
-    setMessage(followupErrors.length?'نُشر التطبيق، لكن بقيت بعض الملفات/المصادر بحاجة إلى معالجة: '+followupErrors.join(' | '):'تم نشر التطبيق وروابطه الخارجية. ملفات APK المرفوعة تنتظر اعتمادك من قسم مصادر التنزيل.')
-    await refreshCatalog(); await refreshAdmin()
+    if(linksResult.error||sourcesResult.error)throw Error('تعذر قراءة روابط التطبيق.')
+    const sources=(sourcesResult.data||[]).filter(x=>x.status==='published'||status==='pending'&&x.status==='pending'&&x.source_type==='external_file').map(x=>({...x,status:'published'}))
+    const problem=await draftPublicationProblem(linksResult.data,sources,path=>apkExists(supabase,path))
+    if(problem)throw Error(problem)
+    const {data,error}=await boundedRequest(signal=>supabase.rpc('admin_publish_catalog_app',{p_app_id:id,p_expected_status:status}).abortSignal(signal),30000)
+    if(error||data!==id)throw Error(error?.message?.includes('catalog_missing_download')?'أكمل مصادر التنزيل قبل النشر.':'لم يصل تأكيد النشر؛ راجع حالة التطبيق قبل إعادة المحاولة.')
+  }
+  async function approveApp(id) {
+    try{
+      await publishCatalogApp(id,'pending')
+      setMessage('تم نشر التطبيق وروابطه الخارجية. ملفات APK المعلقة تنتظر اعتمادك من قسم مصادر التنزيل.')
+    }catch(error){setMessage('تعذر نشر التطبيق: '+error.message)}
+    await refreshCatalog();await refreshAdmin()
   }
   async function rejectApp(id) {
     const reason=prompt('سبب رفض التطبيق:')
@@ -669,27 +675,18 @@ export default function App() {
     if(!error){await refreshAdmin();await refreshCatalog()}
   }
   async function restoreApp(app) {
-    if(app.status==='draft'){
-      if(!window.confirm('هل راجعت المسودة وتريد نشرها الآن؟'))return
+    if(app.status==='draft'||app.status==='archived'){
+      if(app.status==='draft'&&!window.confirm('هل راجعت المسودة وتريد نشرها الآن؟'))return
       try{
-        const [linksResult,sourcesResult]=await Promise.all([
-          supabase.from('app_platforms').select('platform,store_url,website_url').eq('app_id',app.id),
-          supabase.from('app_download_sources').select('platform,source_type,status,external_url,storage_path').eq('app_id',app.id).eq('status','published')
-        ])
-        if(linksResult.error||sourcesResult.error)throw Error('تعذر قراءة روابط المسودة.')
-        const problem=await draftPublicationProblem(linksResult.data,sourcesResult.data,path=>apkExists(supabase,path))
-        if(problem)throw Error(problem)
-        const {data,error}=await supabase.from('apps').update({status:'published',rejection_reason:null}).eq('id',app.id).eq('status','draft').select('id').maybeSingle()
-        if(error||!data)throw Error(error?.message||'تغيرت حالة المسودة.')
+        await publishCatalogApp(app.id,app.status)
         setMessage('تم نشر التطبيق.')
-        await refreshAdmin();await refreshCatalog()
-      }catch(error){setMessage('لم تُنشر المسودة: '+error.message)}
+      }catch(error){setMessage('تعذر تأكيد النشر: '+error.message)}
+      await refreshAdmin();await refreshCatalog()
       return
     }
-    const nextStatus=app.status==='archived'?'published':'pending'
-    const {error}=await supabase.from('apps').update({status:nextStatus,rejection_reason:null}).eq('id',app.id)
-    setMessage(error?(duplicateAppError(error)?'يوجد تطبيق آخر بهذا الاسم؛ راجع النسخة المنشورة أولاً.':error.message):(nextStatus==='published'?'تمت إعادة نشر التطبيق.':'أعيد التطبيق إلى قائمة المراجعة.'))
-    if(!error){await refreshAdmin();await refreshCatalog()}
+    const {data,error}=await supabase.from('apps').update({status:'pending',rejection_reason:null}).eq('id',app.id).eq('status',app.status).select('id').maybeSingle()
+    setMessage(error||!data?'تعذر إعادة التطبيق إلى المراجعة.':'أعيد التطبيق إلى قائمة المراجعة.')
+    if(!error&&data){await refreshAdmin();await refreshCatalog()}
   }
   async function createTag(e) {
     e.preventDefault()
@@ -813,7 +810,7 @@ export default function App() {
       links.forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
       mediaRequest.current++;setMediaImporting(false);setMediaImportStatus('');setMediaReplace(false);setStoreCandidate(null);setSelectedStoreFields([])
       setMediaImportUrl(links.find(link=>supportedStoreUrl(link.store_url))?.store_url||'')
-      const draft={id:fullApp.id,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:[...new Set([fullApp.category_id,...cats.map(x=>x.category_id)].filter(Boolean))],tag_ids:appTags.map(x=>x.tag_id),...(Object.hasOwn(fullApp,'related_app_ids')?{related_app_ids:fullApp.related_app_ids||[]}:{}),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\n'),screenshots_original:screenshots.map(x=>x.image_url).join('\n'),saved_icon_url:safeExternalUrl(fullApp.icon_url),saved_icon_original_url:fullApp.icon_original_url||null,saved_screenshot_originals:Object.fromEntries(screenshots.map(x=>[safeExternalUrl(x.image_url),x.original_url||null])),platforms:platformDraft}
+      const draft={id:fullApp.id,expected_updated_at:fullApp.updated_at,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:[...new Set([fullApp.category_id,...cats.map(x=>x.category_id)].filter(Boolean))],tag_ids:appTags.map(x=>x.tag_id),...(Object.hasOwn(fullApp,'related_app_ids')?{related_app_ids:fullApp.related_app_ids||[]}:{}),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\n'),screenshots_original:screenshots.map(x=>x.image_url).join('\n'),saved_icon_url:safeExternalUrl(fullApp.icon_url),saved_icon_original_url:fullApp.icon_original_url||null,saved_screenshot_originals:Object.fromEntries(screenshots.map(x=>[safeExternalUrl(x.image_url),x.original_url||null])),platforms:platformDraft}
       adminOriginal.current=JSON.stringify(draft)
       setAdminEdit(draft);setAdminSourceTarget(null)
       setAdminTab('applications')
@@ -871,7 +868,7 @@ export default function App() {
     finally{adminSaveLock.current=false;setAdminSaving(false)}
   }
   async function persistAdminEdit() {
-    const {id,category_ids,tag_ids,screenshots_text,screenshots_original,platforms,imported_media,manual_icon,manual_screenshots,saved_icon_url,saved_icon_original_url,saved_screenshot_originals,...values}=adminEdit
+    const {id,expected_updated_at,category_ids,tag_ids,screenshots_text,screenshots_original,platforms,imported_media,manual_icon,manual_screenshots,saved_icon_url,saved_icon_original_url,saved_screenshot_originals,...values}=adminEdit
     const screenshotLinks=splitImageLinks(screenshots_text)
     if(screenshotLinks.length+(manual_screenshots?.length||0)>20||screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('تأكد من أن روابط الصور صحيحة وتبدأ بـ HTTP أو HTTPS.');return}
     const enabledPlatforms=Object.entries(platforms||{}).filter(([,value])=>value.enabled)
@@ -889,29 +886,16 @@ export default function App() {
     if(mediaPending)setMessage('جارٍ ضغط الصور وحفظها...')
     const media=await prepareAppMedia(supabase,id,adminEdit)
     const iconPatch=media.iconChanged?{icon_url:media.icon_url,icon_original_url:media.icon_original_url}:{}
-    const {error}=await supabase.from('apps').update({...values,...iconPatch,category_id:(category_ids||[])[0]||null}).eq('id',id)
-    if(error){setMessage(duplicateAppError(error)?'يوجد تطبيق آخر بهذا الاسم.':'تعذر حفظ بيانات التطبيق: '+error.message);return}
-    const {error:catDeleteError}=await supabase.from('app_categories').delete().eq('app_id',id)
-    if(catDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث التصنيفات: '+catDeleteError.message);return}
-    if(category_ids?.length){const {error:catError}=await supabase.from('app_categories').insert(category_ids.map(category_id=>({app_id:id,category_id})));if(catError){setMessage('تعذر حفظ التصنيفات: '+catError.message);return}}
-    const {error:tagDeleteError}=await supabase.from('app_tags').delete().eq('app_id',id)
-    if(tagDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث الوسوم: '+tagDeleteError.message);return}
-    if(tag_ids?.length){const {error:tagError}=await supabase.from('app_tags').insert(tag_ids.map(tag_id=>({app_id:id,tag_id})));if(tagError){setMessage('تعذر حفظ الوسوم: '+tagError.message);return}}
-    const {error:platformDeleteError}=await supabase.from('app_platforms').delete().eq('app_id',id)
-    if(platformDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث المنصات: '+platformDeleteError.message);return}
-    const platformRows=Object.entries(platforms||{}).filter(([,v])=>v.enabled).map(([platform,v])=>({app_id:id,platform,store_url:platform==='web'?null:(v.store_url||'').trim()||null,website_url:platform==='web'?(v.website_url||'').trim()||null:null}))
-    const platformValue=platformRows.length>1?'multi':(platformRows[0]?.platform||'android')
-    const {error:platformValueError}=await supabase.from('apps').update({platform:platformValue}).eq('id',id)
-    if(platformValueError){setMessage('تم حفظ البيانات، لكن تعذر تحديث نوع المنصة: '+platformValueError.message);return}
-    if(platformRows.length){const {error:platformError}=await supabase.from('app_platforms').insert(platformRows);if(platformError){setMessage('تعذر حفظ روابط المنصات: '+platformError.message);return}}
-    if(galleryChanged){
-      // Insert the replacement set before removing the prior rows, so a failed insert cannot erase the gallery.
-      const {data:previous,error:readError}=await supabase.from('app_screenshots').select('id').eq('app_id',id)
-      if(readError){setMessage('تعذر قراءة الصور الحالية؛ لم يتم حذفها.');return}
-      const screenshotRows=media.screenshots.map(({image_url,original_url},i)=>({app_id:id,image_url,...(mediaPending||original_url?{original_url}:{}),alt_text:values.name,sort_order:i}))
-      if(screenshotRows.length){const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotRows);if(shotError){setMessage('تعذر حفظ الصور الجديدة؛ لم يتم حذف الصور السابقة: '+shotError.message);return}}
-      const oldIds=(previous||[]).map(x=>x.id)
-      if(oldIds.length){const {error:shotDeleteError}=await supabase.from('app_screenshots').delete().eq('app_id',id).in('id',oldIds);if(shotDeleteError){setMessage('حُفظت الصور الجديدة، لكن تعذر حذف القديمة. راجع المعرض قبل المحاولة مجدداً.');return}}
+    const platformRows=enabledPlatforms.map(([platform,v])=>({platform,store_url:platform==='web'?null:(v.store_url||'').trim()||null,website_url:platform==='web'?(v.website_url||'').trim()||null:null}))
+    const {data,error}=await boundedRequest(signal=>supabase.rpc('admin_save_catalog_app',{
+      p_app_id:id,p_expected_updated_at:expected_updated_at,p_fields:{...values,...iconPatch},
+      p_categories:category_ids||[],p_tags:tag_ids||[],p_platforms:platformRows,
+      p_screenshots:galleryChanged?media.screenshots.map(({image_url,original_url})=>({image_url,original_url:original_url||null})):null
+    }).abortSignal(signal),30000)
+    if(error||data!==id){
+      const code=error?.message||''
+      setMessage(duplicateAppError(error)?'يوجد تطبيق آخر بهذا الاسم.':code.includes('catalog_stale')?'تغيّرت بيانات التطبيق. افتح أحدث نسخة قبل إعادة الحفظ.':code.includes('catalog_missing_download')?'لا يمكن حفظ تطبيق منشور بدون مصدر تنزيل لكل منصة.':'لم يصل تأكيد الحفظ؛ تحقق من أحدث بيانات التطبيق قبل إعادة المحاولة.')
+      return
     }
     setMessage('تم تحديث بيانات التطبيق وتصنيفاته وصوره وروابط منصاته.')
     setAdminEdit(null);await refreshCatalog();await refreshAdmin()

@@ -23,7 +23,8 @@ export function QuickCard({app,children,mini=false}){
 }
 export function QuickPreviewProvider({apps,route,children}){
   const [id,setId]=useState(null)
-  const app=apps.find(a=>a.id===id)
+  // A preview is tied to the route that opened it; never carry it into a detail page.
+  const app=id?.route===route?apps.find(a=>a.id===id.appId):null
   const dialog=useRef(null),trigger=useRef(null)
   const close=()=>setId(null)
   useEffect(()=>{setId(null)},[route])
@@ -33,7 +34,7 @@ export function QuickPreviewProvider({apps,route,children}){
     if(!app&&el?.open)el.close()
     if(!app&&trigger.current?.isConnected){trigger.current.focus({preventScroll:true});trigger.current=null}
   },[app])
-  return <QuickPreviewContext.Provider value={id=>{trigger.current=document.activeElement;setId(id)}}>{children}
+  return <QuickPreviewContext.Provider value={id=>{trigger.current=document.activeElement;setId({appId:id,route})}}>{children}
     <dialog className="app-quick-dialog" ref={dialog} aria-labelledby="quick-title" onCancel={close} onClose={close} onClick={e=>{if(e.target===e.currentTarget)close()}}>
       {app&&<div className="app-quick-content"><div className="quick-top"><AppIcon name={app.name} url={app.icon_url} large/><div><h2 id="quick-title">{app.name}</h2><small>{app.original_developer_name||app.developer?.organization_name||app.developer?.full_name||app.category?.name_ar||'تطبيق'}</small></div><button type="button" className="secondary quick-close" aria-label="إغلاق المعاينة" onClick={close} autoFocus><X size={20}/></button></div>
       <div className="detail-facts">{appPlatforms(app).map(p=><span key={p}>{platformNames[p]}</span>)}</div><p>{app.tagline}</p><p className="quick-description">{app.description||'لا يوجد وصف إضافي.'}</p>

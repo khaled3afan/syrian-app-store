@@ -1,7 +1,7 @@
 import {createFixture,demoUser} from './fixture.js'
 const unavailable='هذه العملية غير متاحة في المعاينة الاصطناعية؛ لا يتم الاتصال بالخدمة الفعلية.'
 const ok=(data=null)=>({data,error:null})
-const fail=()=>({data:null,error:{message:unavailable,code:'PREVIEW_ONLY'}})
+const fail=(message=unavailable)=>({data:null,error:{message,code:'PREVIEW_ONLY'}})
 // In-memory query adapter. It never calls fetch or persists data.
 // Read/write behavior is deliberately limited; real Auth and RLS are not simulated.
 export function createPreviewClient(){
@@ -49,6 +49,27 @@ export function createPreviewClient(){
  }
  const rpc=(name,args={})=>{
   const chain={abortSignal(){return chain},then(resolve,reject){return Promise.resolve().then(()=>{
+   if(name==='admin_save_catalog_app'&&admin){
+    const app=rows.apps.find(a=>a.id===args.p_app_id)
+    if(!app||app.updated_at!==args.p_expected_updated_at)return fail('catalog_stale')
+    const fields=args.p_fields,platforms=args.p_platforms,categories=args.p_categories,tags=args.p_tags,shots=args.p_screenshots
+    if(!fields?.name||!Array.isArray(platforms)||!platforms.length||!Array.isArray(categories)||!Array.isArray(tags)||categories.some(id=>!rows.categories.some(c=>c.id===id))||tags.some(id=>!rows.tags.some(t=>t.id===id)))return fail('catalog_invalid_fields')
+    const replace=(table,items)=>{rows[table]=[...rows[table].filter(x=>x.app_id!==app.id),...items.map(x=>({...x,app_id:app.id,id:x.id||crypto.randomUUID()}))]}
+    Object.assign(app,fields,{category_id:categories[0]||null,platform:platforms.length>1?'multi':platforms[0].platform,updated_at:new Date().toISOString()})
+    replace('app_categories',categories.map(category_id=>({category_id})))
+    replace('app_tags',tags.map(tag_id=>({tag_id})))
+    replace('app_platforms',platforms)
+    if(shots!==null)replace('app_screenshots',shots.map((shot,sort_order)=>({...shot,sort_order,alt_text:fields.name})))
+    return ok(app.id)
+   }
+   if(name==='admin_publish_catalog_app'&&admin){
+    const app=rows.apps.find(a=>a.id===args.p_app_id)
+    if(!app||app.status!==args.p_expected_status||!['draft','pending','archived'].includes(app.status))return fail('catalog_stale')
+    const links=rows.app_platforms.filter(x=>x.app_id===app.id)
+    if(!links.length||links.some(p=>!(p.platform==='web'?p.website_url:p.store_url)))return fail('catalog_missing_download')
+    Object.assign(app,{status:'published',updated_at:new Date().toISOString(),reviewed_at:new Date().toISOString(),rejection_reason:null})
+    return ok(app.id)
+   }
    if(name==='submit_guest_report'){rows.app_reports.push({id:crypto.randomUUID(),app_id:args.p_app_id,reason:args.p_reason,details:args.p_details,status:'open',created_at:new Date().toISOString()});return ok()}
    if(name==='admin_notice_feed'&&admin){const items=rows.app_reports.map(r=>({notice_key:'report:'+r.id,kind:'report',title:rows.apps.find(a=>a.id===r.app_id)?.name||'بلاغ تجريبي',tab:'reports',created_at:r.created_at,is_read:(args.p_seen||[]).includes('report:'+r.id)}));return ok({items,unread:items.filter(x=>!x.is_read).length,total:items.length,as_of:new Date().toISOString()})}
    return fail()

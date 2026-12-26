@@ -44,6 +44,31 @@ await page.screenshot({path:'/tmp/store-mobile-home.png',fullPage:true});
 await page.setViewportSize({width:1280,height:900});
 await page.screenshot({path:'/tmp/store-desktop-home.png',fullPage:true});
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+// Actual Chromium Canvas and WebP encoding, not a mocked canvas.
+const media=await page.evaluate(async()=>{
+ const {compressImagePreview}=await import('/syrian-app-store/src/features/imageMedia.js');
+ const canvas=document.createElement('canvas');canvas.width=1800;canvas.height=1200;
+ const ctx=canvas.getContext('2d'),gradient=ctx.createLinearGradient(0,0,1800,1200);
+ gradient.addColorStop(0,'#132d50');gradient.addColorStop(1,'#f7b82d');
+ ctx.fillStyle=gradient;ctx.fillRect(0,0,1800,1200);
+ for(let i=0;i<180;i++){ctx.fillStyle='hsla('+(i*37%360)+',75%,55%,0.65)';ctx.fillRect(i*71%1700,i*43%1100,100,100)}
+ const original=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+ const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))).join(',');
+ const before=await digest(original),results=[];
+ for(const kind of ['icon','screenshot']){
+   const preview=await compressImagePreview(original,kind),decoded=await createImageBitmap(preview);
+   results.push({kind,type:preview.type,size:preview.size,width:decoded.width,height:decoded.height});
+   decoded.close();
+ }
+ return {results,originalUnchanged:before===await digest(original)};
+});
+assert.equal(media.originalUnchanged,true);
+for(const result of media.results){
+ const [edge,bytes]=result.kind==='icon'?[256,90000]:[1280,350000];
+ assert.equal(result.type,'image/webp');assert.ok(result.size>0&&result.size<=bytes);
+ assert.ok(Math.max(result.width,result.height)<=edge);assert.ok(Math.abs(result.width/result.height-1.5)<0.02);
+}
+console.log('Actual Chromium Canvas WebP compression and original-byte integrity passed',media.results);
 assert.deepEqual(errors,[]);
 await browser.close();console.log('Synthetic Chromium: mobile/desktop dark/light, suggestions, full search, preview, detail/return, related, persistence and overflow passed');
 })().catch(e=>{console.error(e);process.exit(1)});

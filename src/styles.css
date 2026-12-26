@@ -992,3 +992,32 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .catalog-scope a{color:#1d5742;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .catalog-filters.scoped-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 .catalog-filters.scoped-filters label:last-child{grid-column:auto}
+
+/* Application editor — collapsible sections stay mounted to preserve drafts. */
+.app-editor{display:grid;gap:14px;scroll-margin-top:90px;padding:16px;margin:16px 0 24px}
+.app-editor-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.app-editor-heading h2{font-size:19px;margin:0;overflow-wrap:anywhere}
+.app-editor-heading small,.app-editor-save span{font-size:12px;color:#63796a}
+.app-editor-fields{min-width:0;border:0;margin:0;padding:0;display:grid;gap:10px}
+.app-editor-section{border:1px solid var(--line);border-radius:12px;background:white;min-width:0}
+.app-editor-section summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;padding:15px;list-style:none;color:var(--green)}
+.app-editor-section summary::-webkit-details-marker{display:none}
+.app-editor-section summary span{display:grid;gap:3px}
+.app-editor-section summary small{font-size:12px;color:#65786b}
+.app-editor-section[open]>summary svg{transform:rotate(180deg)}
+.app-editor-section-body{display:grid;gap:12px;padding:0 15px 16px;min-width:0}
+.app-editor-section summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.editor-preview-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+.draft-preview{display:grid;gap:12px;border:1px solid var(--line);border-radius:12px;background:white;padding:16px;overflow-wrap:anywhere}
+.draft-preview h2{margin:0;font-size:20px}
+.draft-preview>small{color:#63796a}
+.app-editor-save{position:sticky;bottom:12px;z-index:5;background:#fff;border:1px solid var(--line);box-shadow:0 4px 20px #102e241a;border-radius:12px;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px}
+.app-editor-save span{margin-inline-end:auto}
+.app-editor-save button{min-height:44px}
+.app-editor-save button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:580px){.app-editor{padding:10px}.app-editor-section-body{padding:0 12px 12px}.app-editor-save{bottom:calc(82px + env(safe-area-inset-bottom,0px));flex-wrap:wrap}.app-editor-save span{flex-basis:100%}.app-editor-save button{flex:1}}
+.store-import-candidate{display:grid;gap:9px;border:1px solid var(--line);border-radius:12px;background:#f8fbf8;padding:12px;min-width:0}
+.form .store-import-field{display:flex;align-items:flex-start;gap:9px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.form .store-import-field input{width:20px;height:20px;flex:0 0 auto}
+.store-import-field span{display:grid;gap:5px;min-width:0}
+.store-import-field small{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}

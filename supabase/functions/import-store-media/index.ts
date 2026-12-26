@@ -24,8 +24,8 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     if (typeof body.url !== "string" || body.url.length > 2048) return response({ success: false, error: "رابط المتجر مطلوب." }, 400);
     const media = await getStoreMedia(body.url);
-    if (!media.icon_url && !media.screenshots.length) return response({success:false,error:"لم تُعثر على صور في صفحة التطبيق. تأكد من الرابط وتوفر التطبيق في المتجر."}, 422);
-    return response({ success: true, ...media, warning: media.screenshots.length ? null : "تم العثور على الأيقونة فقط؛ لم يوفر المتجر لقطات شاشة." });
+    if (!media.icon_url && !media.screenshots.length && !media.metadata?.name && !media.metadata?.description) return response({success:false,error:"لم يُعثر على بيانات قابلة للاستيراد في صفحة التطبيق. تأكد من الرابط وتوفر التطبيق في المتجر."}, 422);
+    return response({ success: true, ...media, warning: media.screenshots.length ? null : "لم يوفر المتجر لقطات شاشة." });
   } catch (error) {
     return response({ success: false, error: error instanceof Error ? error.message : "حدث خطأ أثناء جلب الصور." }, 400);
   }

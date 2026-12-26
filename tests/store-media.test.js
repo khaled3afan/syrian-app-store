@@ -42,3 +42,29 @@ test('draft merge preserves old screenshots on partial response and only replace
   assert.equal(mergeMediaDraft(draft,media,true).screenshots_text.split('\n').length,2)
   assert.equal(mergeMediaDraft(draft,{icon_url:image('icon'),screenshots:[]},true).screenshots_text,draft.screenshots_text)
 })
+
+test('listing metadata uses only structured app fields and exact Apple ID',async()=>{
+  const {parseGoogleMetadata,parseAppleMetadata}=await import('../supabase/functions/import-store-media/media.mjs')
+  const html='<script type="application/ld+json">'+JSON.stringify({'@type':'SoftwareApplication',name:'Example',description:'One<br>Two &amp; three',author:{name:'Publisher'}})+'</script>'
+  assert.deepEqual(parseGoogleMetadata(html),{name:'Example',description:'One\nTwo & three',original_developer_name:'Publisher'})
+  assert.deepEqual(parseAppleMetadata({results:[{trackId:9,trackName:'Wrong'}]},'1'),{})
+  assert.equal(parseAppleMetadata({results:[{trackId:1,trackName:'App',bundleId:'com.example.app',version:'2'}]},'1').package_id,'com.example.app')
+})
+test('selective metadata import never overwrites unselected or missing fields',async()=>{
+  const {mergeStoreText}=await import('../src/features/mediaImport.js')
+  const draft={name:'manual',description:'old',tagline:'short',original_developer_name:'dev'}
+  assert.deepEqual(mergeStoreText(draft,{name:'import',description:'new',tagline:''},['description','tagline']),{...draft,description:'new'})
+  assert.equal(draft.description,'old')
+})
+test('Google import prefers localized listing metadata while keeping English media',async()=>{
+  const calls=[]
+  const response=await getStoreMedia(google,async(url)=>{
+    calls.push(url)
+    const localized=new URL(url).searchParams.get('hl')==='ar'
+    return new Response('<script type="application/ld+json">'+JSON.stringify({'@type':'SoftwareApplication',name:localized?'تطبيق':'App',description:localized?'':'Original description'})+'</script><img alt="Icon image" src="'+image('icon')+'">')
+  })
+  assert.equal(calls.length,2)
+  assert.equal(response.metadata.name,'تطبيق')
+  assert.equal(response.metadata.description,'Original description')
+  assert.equal(response.icon_url,image('icon','=w256'))
+})

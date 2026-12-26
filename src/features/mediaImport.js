@@ -25,3 +25,12 @@ export function mergeMediaDraft(draft,media,replace=false) {
   const links=combined.filter(url=>{const key=imageKey(url);if(seen.has(key))return false;seen.add(key);return true})
   return {...draft,icon_url:safeExternalUrl(media?.icon_url)||draft.icon_url||'',screenshots_text:links.join('\n')}
 }
+
+export const importableTextFields=['name','tagline','description','original_developer_name']
+export function mergeStoreText(draft,metadata,selected=[]) {
+  const next={...draft}
+  for(const field of importableTextFields){
+    if(selected.includes(field)&&typeof metadata?.[field]==='string'&&metadata[field].trim())next[field]=metadata[field].trim()
+  }
+  return next
+}

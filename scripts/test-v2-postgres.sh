@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# GitHub Actions / local Docker only. Never accepts a remote DB URL.
+set -euo pipefail
+: "${PG_CONTAINER:?PG_CONTAINER must identify the ephemeral postgres test container}"
+pg(){ docker exec -i "$PG_CONTAINER" "$@"; }
+[[ "$(pg printenv STORE_V2_TEST_ONLY)" == "1" ]] || { echo "Refusing a non-test container"; exit 1; }
+sql(){ pg psql -X -U postgres -v ON_ERROR_STOP=1 -d "$1"; }
+db=store_v2_fixture
+restored=store_v2_restored
+pg createdb -U postgres "$db"
+sql "$db" < supabase/tests/isolated/compat.sql
+sql "$db" < supabase/schema.sql
+sql "$db" < supabase/marketplace_extension.sql
+# Replay only the explicitly selected additive historical segments on a disposable DB.
+sed -n '/^-- Recorded migration: 20261218225036/,/^-- Recorded migration: 20261221085759/{ /^-- Recorded migration: 20261221085759/d; p; }' supabase/history/applied_migrations.sql | sql "$db"
+for path in security_hardening developer_privacy_and_apk_review direct_apk_publication prevent_duplicate_app_names home_settings admin_delete_archived_apks; do
+  sql "$db" < "supabase/$path.sql"
+done
+sql "$db" < supabase/tests/duplicate_app_names.sql
+sql "$db" < supabase/tests/security_roles.sql
+sql "$db" < supabase/tests/isolated/seed.sql
+# Compare complete data from synthetic catalog before and after a real pg_dump/pg_restore.
+catalog_digest(){ pg psql -X -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "
+select md5(jsonb_build_array(
+(select jsonb_agg(to_jsonb(a) order by id) from public.apps a),
+(select jsonb_agg(to_jsonb(s) order by id) from public.app_download_sources s),
+(select jsonb_agg(to_jsonb(s) order by id) from public.app_screenshots s),
+(select jsonb_agg(to_jsonb(p) order by id) from public.app_platforms p))::text)"; }
+digest=$(catalog_digest "$db")
+dump=$(mktemp)
+trap 'rm -f "$dump"' EXIT
+pg pg_dump -U postgres -Fc "$db" > "$dump"
+pg createdb -U postgres "$restored"
+pg pg_restore -U postgres -d "$restored" --exit-on-error < "$dump"
+test "$(catalog_digest "$restored")" = "$digest"
+echo 'Synthetic pre-v2 backup restored and matched'
+for path in v2_download_sources v2_image_media; do
+  sql "$restored" < "supabase/$path.sql"
+done
+sql "$restored" < supabase/tests/isolated/v2_assertions.sql
+# Race two distinct valid pending sources. Both transactions may commit but
+# the app row lock and partial unique index must leave exactly one active source.
+race_publish(){
+  local source="$1"
+  sql "$restored" <<SQL
+begin;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select public.publish_hosted_apk('30000000-0000-4000-8000-000000000001','$source','pending');
+select pg_sleep(1);
+commit;
+SQL
+}
+race_publish 40000000-0000-4000-8000-000000000002 &
+first=$!
+race_publish 40000000-0000-4000-8000-000000000003 &
+second=$!
+wait "$first"
+wait "$second"
+sql "$restored" <<'SQL'
+do $$ begin
+  if (select count(*) from public.app_download_sources where app_id='30000000-0000-4000-8000-000000000001' and status='published')<>1
+    or (select count(*) from public.app_download_sources where app_id='30000000-0000-4000-8000-000000000001' and status='archived')<>2
+    then raise exception 'concurrent publication invariant failed'; end if;
+end $$;
+SQL
+echo 'Isolated migration, restore and concurrent publication tests passed' 

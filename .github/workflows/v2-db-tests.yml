@@ -1,0 +1,32 @@
+name: v2 isolated PostgreSQL tests
+on:
+  push:
+    branches: [release/v2.0]
+    paths:
+      - 'supabase/**'
+      - 'scripts/test-v2-postgres.sh'
+      - '.github/workflows/v2-db-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-password
+          STORE_V2_TEST_ONLY: "1"
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore synthetic data and test v2 migrations
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/test-v2-postgres.sh

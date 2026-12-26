@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './lib/supabase'
 
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
+import {AdminMediaImage,ManualImageUploads} from './components/ManualImageUploads.jsx'
+import {prepareAppMedia,ensureImageSchema,imageWorkPending,galleryWorkPending} from './features/imageStorage.js'
 import { mergeMediaDraft, mergeStoreText, mergeNewAppStoreDraft, importableTextFields, splitImageLinks, supportedStoreUrl } from './features/mediaImport.js'
 import { getDownloadClientToken } from './features/downloadSafety.js'
 import {publishHostedApk} from './features/apkPublication.js'
@@ -438,7 +440,7 @@ export default function App() {
     const duplicate=findDuplicateApp(form.name,isAdmin?[...apps,...adminData.allApps]:apps)
     if(duplicate){setMessage('يوجد تطبيق بهذا الاسم بالفعل. أضف إصداراً أو مصدراً إلى التطبيق الموجود بدلاً من تكراره.');return}
     const screenshotLinks=isAdmin?[...new Set(splitImageLinks(form.screenshots_text))]:[]
-    if(screenshotLinks.length>20||screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('أدخل 20 رابط صورة صالحًا كحد أقصى.');return}
+    if(screenshotLinks.length+(form.manual_screenshots?.length||0)>20||screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('أدخل 20 رابط صورة صالحًا كحد أقصى.');return}
     if(isAdmin&&!validAppSlug(newAppSlug)){setMessage('أدخل معرّف رابط صالحاً بالحروف أو الأرقام والنقاط والشرطات.');return}
     if(isAdmin&&slugConflict(newAppSlug,[...apps,...adminData.allApps])){setMessage('معرّف الرابط مستخدم بالفعل؛ اختر معرّفاً آخر.');return}
     submitLock.current=true;setSubmitBusy(true);setApkUploadProgress(null)
@@ -452,6 +454,8 @@ export default function App() {
     if(selected.includes('ios')&&!form.platforms.ios.store_url.trim()){setMessage('أضف رابط App Store لتطبيق Apple.');return}
     if(selected.includes('web')&&!form.platforms.web.website_url.trim()){setMessage('أضف رابط الموقع الإلكتروني.');return}
     if(!isAdmin&&!isApprovedDeveloper){setMessage('يجب اعتماد حساب المطور أولاً.');return}
+    const mediaPending=isAdmin&&imageWorkPending(form)
+    if(mediaPending)await ensureImageSchema(supabase)
     const status=isAdmin?'published':'pending'
     const appPayload={
       name:form.name.trim(),slug:isAdmin?newAppSlug:slug(form.name)+'-'+Math.random().toString(36).slice(2,7),
@@ -476,8 +480,20 @@ export default function App() {
     }))
     const {error:platformError}=await supabase.from('app_platforms').insert(platformRows)
     if(platformError){setMessage('تم إنشاء سجل التطبيق، لكن تعذر حفظ روابط المنصات: '+platformError.message);return}
-    if(screenshotLinks.length){
-      const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotLinks.map((image_url,sort_order)=>({app_id:created.id,image_url,sort_order,alt_text:form.name.trim()})))
+    let mediaRows=screenshotLinks.map(image_url=>({image_url}))
+    if(mediaPending){
+      setMessage('جارٍ ضغط الصور وحفظها؛ يبقى التطبيق مسودة حتى اكتمال الحفظ.')
+      try{
+        const media=await prepareAppMedia(supabase,created.id,form)
+        if(media.iconChanged){
+          const {error}=await supabase.from('apps').update({icon_url:media.icon_url,icon_original_url:media.icon_original_url}).eq('id',created.id)
+          if(error)throw error
+        }
+        mediaRows=media.screenshots
+      }catch(error){setMessage('حُفظت المسودة، لكن تعذر حفظ الصور: '+error.message+' — افتح المسودة من إدارة التطبيقات.');return}
+    }
+    if(mediaRows.length){
+      const {error:shotError}=await supabase.from('app_screenshots').insert(mediaRows.map((row,sort_order)=>({...row,app_id:created.id,sort_order,alt_text:form.name.trim()})))
       if(shotError){setMessage('تم إنشاء التطبيق، لكن تعذر حفظ اللقطات. أضفها من محرر التطبيق الموجود: '+shotError.message);return}
     }
     const sources=[]
@@ -721,7 +737,7 @@ export default function App() {
     try {
       const [appResult,screenshotResult,linkResult,categoryResult,tagResult] = await Promise.all([
         supabase.from('apps').select('*').eq('id',app.id).single(),
-        supabase.from('app_screenshots').select('image_url,sort_order').eq('app_id',app.id).order('sort_order'),
+        supabase.from('app_screenshots').select('*').eq('app_id',app.id).order('sort_order'),
         supabase.from('app_platforms').select('platform,store_url,website_url').eq('app_id',app.id),
         supabase.from('app_categories').select('category_id').eq('app_id',app.id),
         supabase.from('app_tags').select('tag_id').eq('app_id',app.id)
@@ -737,7 +753,7 @@ export default function App() {
       links.forEach(link=>{if(platformDraft[link.platform])platformDraft[link.platform]={enabled:true,store_url:link.store_url||'',website_url:link.website_url||''}})
       mediaRequest.current++;setMediaImporting(false);setMediaImportStatus('');setMediaReplace(false);setStoreCandidate(null);setSelectedStoreFields([])
       setMediaImportUrl(links.find(link=>supportedStoreUrl(link.store_url))?.store_url||'')
-      const draft={id:fullApp.id,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:cats.map(x=>x.category_id),tag_ids:appTags.map(x=>x.tag_id),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\n'),screenshots_original:screenshots.map(x=>x.image_url).join('\n'),platforms:platformDraft}
+      const draft={id:fullApp.id,name:fullApp.name,tagline:fullApp.tagline||'',description:fullApp.description||'',category_ids:cats.map(x=>x.category_id),tag_ids:appTags.map(x=>x.tag_id),icon_url:fullApp.icon_url||'',website_url:fullApp.website_url||'',privacy_policy_url:fullApp.privacy_policy_url||'',original_developer_name:fullApp.original_developer_name||'',screenshots_text:screenshots.map(x=>x.image_url).join('\n'),screenshots_original:screenshots.map(x=>x.image_url).join('\n'),saved_icon_url:safeExternalUrl(fullApp.icon_url),saved_icon_original_url:fullApp.icon_original_url||null,saved_screenshot_originals:Object.fromEntries(screenshots.map(x=>[safeExternalUrl(x.image_url),x.original_url||null])),platforms:platformDraft}
       adminOriginal.current=JSON.stringify(draft)
       setAdminEdit(draft);setAdminSourceTarget(null)
       setAdminTab('applications')
@@ -787,9 +803,9 @@ export default function App() {
     finally{adminSaveLock.current=false;setAdminSaving(false)}
   }
   async function persistAdminEdit() {
-    const {id,category_ids,tag_ids,screenshots_text,screenshots_original,platforms,...values}=adminEdit
+    const {id,category_ids,tag_ids,screenshots_text,screenshots_original,platforms,imported_media,manual_icon,manual_screenshots,saved_icon_url,saved_icon_original_url,saved_screenshot_originals,...values}=adminEdit
     const screenshotLinks=splitImageLinks(screenshots_text)
-    if(screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('تأكد من أن روابط الصور صحيحة وتبدأ بـ HTTP أو HTTPS.');return}
+    if(screenshotLinks.length+(manual_screenshots?.length||0)>20||screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('تأكد من أن روابط الصور صحيحة وتبدأ بـ HTTP أو HTTPS.');return}
     const enabledPlatforms=Object.entries(platforms||{}).filter(([,value])=>value.enabled)
     if(!enabledPlatforms.length){setMessage('يجب اختيار منصة واحدة على الأقل.');return}
     const missingPlatformUrl=enabledPlatforms.find(([platform,value])=>platform!=='android'&&!(platform==='web'?value.website_url:value.store_url)?.trim())
@@ -799,7 +815,13 @@ export default function App() {
     }
     if(missingPlatformUrl){setMessage('أدخل رابط '+platformNames[missingPlatformUrl[0]]+' قبل الحفظ.');return}
     if(appNameKey(values.name)!==appNameKey(adminData.allApps.find(a=>a.id===id)?.name)&&findDuplicateApp(values.name,adminData.allApps,id)){setMessage('يوجد تطبيق آخر بهذا الاسم.');return}
-    const {error}=await supabase.from('apps').update({...values,category_id:(category_ids||[])[0]||null}).eq('id',id)
+    const mediaPending=imageWorkPending(adminEdit)
+    if(mediaPending)await ensureImageSchema(supabase)
+    const galleryChanged=screenshotLinks.join('\n')!==splitImageLinks(screenshots_original).join('\n')||galleryWorkPending(adminEdit)
+    if(mediaPending)setMessage('جارٍ ضغط الصور وحفظها...')
+    const media=await prepareAppMedia(supabase,id,adminEdit)
+    const iconPatch=media.iconChanged?{icon_url:media.icon_url,icon_original_url:media.icon_original_url}:{}
+    const {error}=await supabase.from('apps').update({...values,...iconPatch,category_id:(category_ids||[])[0]||null}).eq('id',id)
     if(error){setMessage(duplicateAppError(error)?'يوجد تطبيق آخر بهذا الاسم.':'تعذر حفظ بيانات التطبيق: '+error.message);return}
     const {error:catDeleteError}=await supabase.from('app_categories').delete().eq('app_id',id)
     if(catDeleteError){setMessage('تم حفظ البيانات، لكن تعذر تحديث التصنيفات: '+catDeleteError.message);return}
@@ -814,11 +836,11 @@ export default function App() {
     const {error:platformValueError}=await supabase.from('apps').update({platform:platformValue}).eq('id',id)
     if(platformValueError){setMessage('تم حفظ البيانات، لكن تعذر تحديث نوع المنصة: '+platformValueError.message);return}
     if(platformRows.length){const {error:platformError}=await supabase.from('app_platforms').insert(platformRows);if(platformError){setMessage('تعذر حفظ روابط المنصات: '+platformError.message);return}}
-    if(screenshotLinks.join('\n')!==splitImageLinks(screenshots_original).join('\n')){
+    if(galleryChanged){
       // Insert the replacement set before removing the prior rows, so a failed insert cannot erase the gallery.
       const {data:previous,error:readError}=await supabase.from('app_screenshots').select('id').eq('app_id',id)
       if(readError){setMessage('تعذر قراءة الصور الحالية؛ لم يتم حذفها.');return}
-      const screenshotRows=screenshotLinks.map((image_url,i)=>({app_id:id,image_url,alt_text:values.name,sort_order:i}))
+      const screenshotRows=media.screenshots.map(({image_url,original_url},i)=>({app_id:id,image_url,...(mediaPending||original_url?{original_url}:{}),alt_text:values.name,sort_order:i}))
       if(screenshotRows.length){const {error:shotError}=await supabase.from('app_screenshots').insert(screenshotRows);if(shotError){setMessage('تعذر حفظ الصور الجديدة؛ لم يتم حذف الصور السابقة: '+shotError.message);return}}
       const oldIds=(previous||[]).map(x=>x.id)
       if(oldIds.length){const {error:shotDeleteError}=await supabase.from('app_screenshots').delete().eq('app_id',id).in('id',oldIds);if(shotDeleteError){setMessage('حُفظت الصور الجديدة، لكن تعذر حذف القديمة. راجع المعرض قبل المحاولة مجدداً.');return}}
@@ -989,6 +1011,7 @@ export default function App() {
       <label>الوصف الكامل<textarea required rows="4" value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>
       <div className="category-multi"><b>تصنيفات التطبيق</b><small>يمكن اختيار أكثر من تصنيف.</small><div>{categories.map(c=><label key={c.id}><input type="checkbox" checked={(form.category_ids||[]).includes(c.id)} onChange={e=>setForm({...form,category_ids:e.target.checked?[...(form.category_ids||[]),c.id]:(form.category_ids||[]).filter(id=>id!==c.id)})}/><span>{c.icon} {c.name_ar}</span></label>)}</div></div>
       <label>رابط الأيقونة<input type="url" value={form.icon_url} onChange={e=>setForm({...form,icon_url:e.target.value})}/></label>
+      {isAdmin&&<ManualImageUploads draft={form} setDraft={setForm} busy={submitBusy}/>}
       {isAdmin&&<label>لقطات الشاشة (رابط في كل سطر)<textarea dir="ltr" rows="4" value={form.screenshots_text} onChange={e=>setForm({...form,screenshots_text:e.target.value})}/></label>}
       {isAdmin&&<label>اسم المطور الحقيقي (معلومة فقط، غير قابلة للضغط)<input value={form.original_developer_name} onChange={e=>setForm({...form,original_developer_name:e.target.value})}/></label>}
       <div className="platform-picker"><b>المنصات المتاحة</b><p>اختر منصة واحدة أو أكثر، وستظهر حقولها.</p>
@@ -1062,7 +1085,7 @@ export default function App() {
       {storeCandidate.metadata?.version_name&&<small>إصدار المتجر: {storeCandidate.metadata.version_name}</small>}
       <div className="screenshot-editor-preview">{[storeCandidate.icon_url,...storeCandidate.screenshots].map(safeExternalUrl).filter(Boolean).map((url,i)=><img key={i} src={url} alt={'صورة مستوردة '+(i+1)}/>)}</div>
       <button type="button" className="primary" disabled={!selectedStoreFields.length} onClick={()=>{setAdminEdit(old=>old?.id===storeCandidate.appId?mergeStoreText(selectedStoreFields.includes('media')?mergeMediaDraft(old,storeCandidate,storeCandidate.replace):old,storeCandidate.metadata,selectedStoreFields):old);setStoreCandidate(null);setMediaImportStatus('طُبقت الحقول المختارة على المسودة. احفظ التعديلات لاعتمادها.')}}>تطبيق الحقول المختارة</button>
-      </div>}</AdminEditorSection><AdminEditorSection title="المعلومات الأساسية" initiallyOpen><div className="editor-grid"><label>اسم التطبيق<input required value={adminEdit.name} onChange={e=>setAdminEdit({...adminEdit,name:e.target.value})}/></label><label>وصف مختصر<input value={adminEdit.tagline||''} onChange={e=>setAdminEdit({...adminEdit,tagline:e.target.value})}/></label></div><label>الوصف الكامل<textarea rows="5" value={adminEdit.description||''} onChange={e=>setAdminEdit({...adminEdit,description:e.target.value})}/></label><label>اسم المطور الحقيقي<input value={adminEdit.original_developer_name||''} onChange={e=>setAdminEdit({...adminEdit,original_developer_name:e.target.value})}/></label></AdminEditorSection><AdminEditorSection title="الأيقونة ولقطات الشاشة"><label>رابط أيقونة التطبيق<input type="url" dir="ltr" placeholder="https://..." value={adminEdit.icon_url||''} onChange={e=>setAdminEdit({...adminEdit,icon_url:e.target.value})}/></label>{adminEdit.icon_url&&<div className="editor-preview"><img src={adminEdit.icon_url} alt="معاينة الأيقونة"/><small>معاينة الأيقونة</small></div>}<label>روابط صور/لقطات الشاشة (رابط واحد في كل سطر)<textarea rows="4" dir="ltr" placeholder="https://image-1.jpg&#10;https://image-2.jpg" value={adminEdit.screenshots_text||''} onChange={e=>setAdminEdit({...adminEdit,screenshots_text:e.target.value})}/></label>{(adminEdit.screenshots_text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).length>0&&<div className="screenshot-editor-preview">{(adminEdit.screenshots_text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((url,i)=><img key={i} src={url} alt={'معاينة الصورة '+(i+1)}/>)}</div>}</AdminEditorSection><AdminEditorSection title="التصنيفات والوسوم"><div className="category-multi"><b>تصنيفات التطبيق</b><small>اختر كل التصنيفات المناسبة.</small><div>{adminData.categories.map(c=><label key={c.id}><input type="checkbox" checked={(adminEdit.category_ids||[]).includes(c.id)} onChange={e=>setAdminEdit({...adminEdit,category_ids:e.target.checked?[...(adminEdit.category_ids||[]),c.id]:(adminEdit.category_ids||[]).filter(id=>id!==c.id)})}/><span>{c.icon} {c.name_ar}{!c.is_active?' (مخفي)':''}</span></label>)}</div></div><div className="category-multi"><b>وسوم التطبيق</b><small>يمكن اختيار أكثر من وسم، وهي مستقلة عن التصنيفات.</small><div>{adminData.tags.map(tag=><label key={tag.id}><input type="checkbox" checked={(adminEdit.tag_ids||[]).includes(tag.id)} onChange={e=>setAdminEdit({...adminEdit,tag_ids:e.target.checked?[...(adminEdit.tag_ids||[]),tag.id]:(adminEdit.tag_ids||[]).filter(id=>id!==tag.id)})}/><span>{tag.name}{!tag.is_active?" (مخفي)":""}</span></label>)}</div>{!adminData.tags.length&&<small>أضف وسوماً من تبويب الوسوم أولاً.</small>}</div></AdminEditorSection><AdminEditorSection title="المنصات والروابط"><div className="platform-editor"><b>المنصات وروابطها</b>{Object.keys(platformNames).map(platform=><div key={platform}><label className="platform-check"><input type="checkbox" checked={adminEdit.platforms[platform].enabled} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],enabled:e.target.checked}}})}/><span>{platformNames[platform]}</span></label>{adminEdit.platforms[platform].enabled&&<input dir="ltr" type="url" placeholder={platform==='android'?'رابط Google Play':platform==='ios'?'رابط App Store':'رابط الموقع'} value={platform==='web'?adminEdit.platforms[platform].website_url:adminEdit.platforms[platform].store_url} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],[platform==='web'?'website_url':'store_url']:e.target.value}}})}/>}</div>)}</div><div className="editor-grid"><label>الموقع الرسمي<input type="url" dir="ltr" value={adminEdit.website_url||''} onChange={e=>setAdminEdit({...adminEdit,website_url:e.target.value})}/></label><label>سياسة الخصوصية<input type="url" dir="ltr" value={adminEdit.privacy_policy_url||''} onChange={e=>setAdminEdit({...adminEdit,privacy_policy_url:e.target.value})}/></label></div></AdminEditorSection>
+      </div>}</AdminEditorSection><AdminEditorSection title="المعلومات الأساسية" initiallyOpen><div className="editor-grid"><label>اسم التطبيق<input required value={adminEdit.name} onChange={e=>setAdminEdit({...adminEdit,name:e.target.value})}/></label><label>وصف مختصر<input value={adminEdit.tagline||''} onChange={e=>setAdminEdit({...adminEdit,tagline:e.target.value})}/></label></div><label>الوصف الكامل<textarea rows="5" value={adminEdit.description||''} onChange={e=>setAdminEdit({...adminEdit,description:e.target.value})}/></label><label>اسم المطور الحقيقي<input value={adminEdit.original_developer_name||''} onChange={e=>setAdminEdit({...adminEdit,original_developer_name:e.target.value})}/></label></AdminEditorSection><AdminEditorSection title="الأيقونة ولقطات الشاشة"><ManualImageUploads draft={adminEdit} setDraft={setAdminEdit} busy={adminSaving}/><label>رابط أيقونة التطبيق<input type="url" dir="ltr" placeholder="https://..." value={adminEdit.icon_url||''} onChange={e=>setAdminEdit({...adminEdit,icon_url:e.target.value})}/></label>{adminEdit.icon_url&&<div className="editor-preview"><AdminMediaImage client={supabase} url={adminEdit.icon_url} alt="معاينة الأيقونة"/><small>معاينة الأيقونة</small></div>}<label>روابط صور/لقطات الشاشة (رابط واحد في كل سطر)<textarea rows="4" dir="ltr" placeholder="https://image-1.jpg&#10;https://image-2.jpg" value={adminEdit.screenshots_text||''} onChange={e=>setAdminEdit({...adminEdit,screenshots_text:e.target.value})}/></label>{(adminEdit.screenshots_text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).length>0&&<div className="screenshot-editor-preview">{(adminEdit.screenshots_text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map((url,i)=><AdminMediaImage key={i} client={supabase} url={url} alt={'معاينة الصورة '+(i+1)}/>)}</div>}</AdminEditorSection><AdminEditorSection title="التصنيفات والوسوم"><div className="category-multi"><b>تصنيفات التطبيق</b><small>اختر كل التصنيفات المناسبة.</small><div>{adminData.categories.map(c=><label key={c.id}><input type="checkbox" checked={(adminEdit.category_ids||[]).includes(c.id)} onChange={e=>setAdminEdit({...adminEdit,category_ids:e.target.checked?[...(adminEdit.category_ids||[]),c.id]:(adminEdit.category_ids||[]).filter(id=>id!==c.id)})}/><span>{c.icon} {c.name_ar}{!c.is_active?' (مخفي)':''}</span></label>)}</div></div><div className="category-multi"><b>وسوم التطبيق</b><small>يمكن اختيار أكثر من وسم، وهي مستقلة عن التصنيفات.</small><div>{adminData.tags.map(tag=><label key={tag.id}><input type="checkbox" checked={(adminEdit.tag_ids||[]).includes(tag.id)} onChange={e=>setAdminEdit({...adminEdit,tag_ids:e.target.checked?[...(adminEdit.tag_ids||[]),tag.id]:(adminEdit.tag_ids||[]).filter(id=>id!==tag.id)})}/><span>{tag.name}{!tag.is_active?" (مخفي)":""}</span></label>)}</div>{!adminData.tags.length&&<small>أضف وسوماً من تبويب الوسوم أولاً.</small>}</div></AdminEditorSection><AdminEditorSection title="المنصات والروابط"><div className="platform-editor"><b>المنصات وروابطها</b>{Object.keys(platformNames).map(platform=><div key={platform}><label className="platform-check"><input type="checkbox" checked={adminEdit.platforms[platform].enabled} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],enabled:e.target.checked}}})}/><span>{platformNames[platform]}</span></label>{adminEdit.platforms[platform].enabled&&<input dir="ltr" type="url" placeholder={platform==='android'?'رابط Google Play':platform==='ios'?'رابط App Store':'رابط الموقع'} value={platform==='web'?adminEdit.platforms[platform].website_url:adminEdit.platforms[platform].store_url} onChange={e=>setAdminEdit({...adminEdit,platforms:{...adminEdit.platforms,[platform]:{...adminEdit.platforms[platform],[platform==='web'?'website_url':'store_url']:e.target.value}}})}/>}</div>)}</div><div className="editor-grid"><label>الموقع الرسمي<input type="url" dir="ltr" value={adminEdit.website_url||''} onChange={e=>setAdminEdit({...adminEdit,website_url:e.target.value})}/></label><label>سياسة الخصوصية<input type="url" dir="ltr" value={adminEdit.privacy_policy_url||''} onChange={e=>setAdminEdit({...adminEdit,privacy_policy_url:e.target.value})}/></label></div></AdminEditorSection>
       </fieldset>
       <AdminDraftPreview draft={adminEdit} platformNames={platformNames}/>
       {message&&<p role="status" className="message">{message}</p>}

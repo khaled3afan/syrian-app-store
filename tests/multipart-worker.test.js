@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
+import {mediaKey} from '../cloudflare/media.mjs'
 import {MAX_APK_BYTES,PART_BYTES,SINGLE_APK_BYTES,expectedPartBytes,completedParts,readExactPart,ownedMultipartPath} from '../cloudflare/multipart.mjs'
 
 // Exercise the checked-in DO with SQLite and a size-only R2 fake, without production resources.
 const script=(await readFile(new URL('../cloudflare/apk-worker.mjs',import.meta.url),'utf8'))
   .replace("import { DurableObject } from 'cloudflare:workers'","class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}")
   .replace("'./multipart.mjs'",JSON.stringify(new URL('../cloudflare/multipart.mjs',import.meta.url).href))
+  .replace("'./media.mjs'",JSON.stringify(new URL('../cloudflare/media.mjs',import.meta.url).href))
 const {ApkQuota,default:worker}=await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))
 const id='00000000-0000-4000-8000-000000000001'
 const other='00000000-0000-4000-8000-000000000002'
@@ -32,9 +34,11 @@ function fake(){
         abort:async()=>{uploads.delete(key)}
       }
     },
-    head:async(key)=>objects.get(key)||null
+    head:async(key)=>objects.get(key)||null,
+    put:async(key,bytes)=>{const result={size:bytes.byteLength,body:new Blob([bytes]).stream()};objects.set(key,result);return result},
+    get:async(key)=>objects.get(key)||null
   }
-  return {ledger:new ApkQuota(ctx,{APKS:bucket}),db,objects,uploads}
+  return {ledger:new ApkQuota(ctx,{APKS:bucket}),db,objects,uploads,bucket}
 }
 test('strict part geometry and exact bounded body length',async()=>{
   assert.equal(expectedPartBytes(MAX_APK_BYTES,1),PART_BYTES)
@@ -101,5 +105,84 @@ test('Worker refuses unauthenticated and cross-owner multipart requests before t
     const invalid='https://worker.test/multipart/start?app='+id+'&size='+(MAX_APK_BYTES+1)
     assert.equal((await worker.fetch(new Request(invalid,{method:'POST',headers:{Authorization:'Bearer test'}}),env)).status,413)
     assert.equal(ledger.usage().bytes,0)
+  }finally{globalThis.fetch=originalFetch;db.close()}
+})
+test('media stores shared ledger bytes once per app and crosses 9 GB without refusing upload',async()=>{
+  const {ledger,db,objects}=fake()
+  db.prepare('INSERT INTO reservations VALUES (?,?)').run('historical',9e9)
+  const bytes=new Uint8Array([137,80,78,71,13,10,26,10,...new Array(16).fill(0)]).buffer
+  const key=await mediaKey(id,bytes,'image/png')
+  assert.equal((await ledger.storeMedia(key,bytes,'image/png')).ok,true)
+  assert.equal((await ledger.storeMedia(key,bytes,'image/png')).ok,true)
+  assert.equal(objects.size,1)
+  assert.equal(ledger.usage().bytes,9e9+bytes.byteLength)
+  assert.equal(ledger.usage().warning,true)
+  assert.equal((await ledger.storeMedia(key,bytes,'image/webp')).ok,false)
+  db.close()
+})
+test('media upload requires admin; public read requires a published app and an exact reference',async()=>{
+  const {ledger,db,bucket}=fake()
+  const env={SUPABASE_URL:'https://db.test',SUPABASE_KEY:'test-key',STORE_ORIGIN:'https://store.test',QUOTA:{getByName:()=>ledger},APKS:bucket}
+  const originalFetch=globalThis.fetch
+  const bytes=new Uint8Array([137,80,78,71,13,10,26,10,...new Array(16).fill(0)]).buffer
+  const path=await mediaKey(id,bytes,'image/png')
+  const url='https://worker.test/media/'+path
+  let admin=false,published=false,referenced=false
+  globalThis.fetch=async(input,opts)=>{
+    const u=new URL(input)
+    if(u.pathname==='/auth/v1/user')return Response.json({id:other})
+    if(u.pathname==='/rest/v1/profiles')return Response.json([{role:admin?'admin':'developer'}])
+    if(u.pathname==='/rest/v1/apps'){
+      if(u.searchParams.get('status')==='eq.published')return Response.json(published?[{id,icon_url:referenced?url:'https://other.test/icon.png'}]:[])
+      return Response.json([{id,status:'draft'}])
+    }
+    if(u.pathname==='/rest/v1/app_screenshots')return Response.json([])
+    throw Error('unexpected '+u.href)
+  }
+  try{
+    const request=()=>new Request('https://worker.test/media-upload?app='+id+'&kind=icon&variant=original',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'image/png'},body:bytes})
+    assert.equal((await worker.fetch(request(),env)).status,404)
+    admin=true
+    const response=await worker.fetch(request(),env)
+    assert.equal(response.status,201)
+    assert.equal((await response.json()).url,url)
+    assert.equal((await worker.fetch(new Request(url),env)).status,404)
+    published=true
+    assert.equal((await worker.fetch(new Request(url),env)).status,404)
+    referenced=true
+    const shown=await worker.fetch(new Request(url),env)
+    assert.equal(shown.status,200)
+    assert.equal(shown.headers.get('Content-Type'),'image/png')
+    assert.equal(shown.headers.get('X-Content-Type-Options'),'nosniff')
+    assert.equal((await worker.fetch(new Request(url+'?draft=1'),env)).status,404)
+  }finally{globalThis.fetch=originalFetch;db.close()}
+})
+test('store image relay is admin-only, bounded, and refuses redirects or arbitrary destinations',async()=>{
+  const {ledger,db}=fake()
+  const env={SUPABASE_URL:'https://db.test',SUPABASE_KEY:'test-key',STORE_ORIGIN:'https://store.test',QUOTA:{getByName:()=>ledger}}
+  const originalFetch=globalThis.fetch
+  let admin=false,requests=0,redirected=false
+  globalThis.fetch=async(input,opts)=>{
+    const u=new URL(input)
+    if(u.pathname==='/auth/v1/user')return Response.json({id:other})
+    if(u.pathname==='/rest/v1/profiles')return Response.json([{role:admin?'admin':'developer'}])
+    assert.equal(u.hostname,'play-lh.googleusercontent.com')
+    assert.equal(opts.redirect,'error')
+    requests++
+    if(redirected)throw Error('redirect blocked')
+    return new Response(new Uint8Array([137,80,78,71,13,10,26,10,...new Array(16).fill(0)]),{headers:{'Content-Type':'image/png'}})
+  }
+  const req=url=>new Request('https://worker.test/media-import?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer test'}})
+  try{
+    const safe='https://play-lh.googleusercontent.com/photo=w1200'
+    assert.equal((await worker.fetch(req(safe),env)).status,404)
+    admin=true
+    assert.equal((await worker.fetch(req('https://127.0.0.1/image'),env)).status,400)
+    assert.equal(requests,0)
+    const result=await worker.fetch(req(safe),env)
+    assert.equal(result.status,200)
+    assert.equal((await result.arrayBuffer()).byteLength,24)
+    redirected=true
+    assert.equal((await worker.fetch(req(safe),env)).status,503)
   }finally{globalThis.fetch=originalFetch;db.close()}
 })

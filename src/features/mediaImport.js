@@ -23,7 +23,9 @@ export function mergeMediaDraft(draft,media,replace=false) {
   const combined=replace&&incoming.length?incoming:[...prior,...incoming]
   const seen=new Set()
   const links=combined.filter(url=>{const key=imageKey(url);if(seen.has(key))return false;seen.add(key);return true})
-  return {...draft,icon_url:safeExternalUrl(media?.icon_url)||draft.icon_url||'',screenshots_text:links.join('\n')}
+  const icon=safeExternalUrl(media?.icon_url),incomingKeys=new Set(incoming.map(imageKey))
+  const marked=[...(draft.imported_media||[]),...links.filter(url=>incomingKeys.has(imageKey(url))).map(safeExternalUrl),...(icon?[icon]:[])].filter(Boolean)
+  return {...draft,icon_url:icon||draft.icon_url||'',screenshots_text:links.join('\n'),imported_media:[...new Set(marked)]}
 }
 
 export const importableTextFields=['name','tagline','description','original_developer_name']
@@ -38,10 +40,10 @@ export function mergeStoreText(draft,metadata,selected=[]) {
 // The listing URL is a separate explicit selection; do not remove other configured platforms.
 export function mergeNewAppStoreDraft(draft,media,selected=[],sourceUrl=''){
   let next=mergeStoreText(draft,media?.metadata,selected)
-  if(selected.includes('icon')&&safeExternalUrl(media?.icon_url))next={...next,icon_url:safeExternalUrl(media.icon_url)}
+  if(selected.includes('icon')&&safeExternalUrl(media?.icon_url))next={...next,icon_url:safeExternalUrl(media.icon_url),imported_media:[...new Set([...(next.imported_media||[]),safeExternalUrl(media.icon_url)])]}
   if(selected.includes('screenshots')){
     const merged=mergeMediaDraft(next,{screenshots:media?.screenshots})
-    next={...next,screenshots_text:merged.screenshots_text}
+    next={...next,screenshots_text:merged.screenshots_text,imported_media:merged.imported_media}
   }
   if(selected.includes('store_link')&&supportedStoreUrl(sourceUrl)){
     const url=new URL(sourceUrl)

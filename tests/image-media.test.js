@@ -46,3 +46,43 @@ test('slow or cancelled original image never replaces fallback',async()=>{
   await new Promise(resolve=>setTimeout(resolve,20))
   assert.deepEqual(seen,['fallback'])
 })
+
+import {prepareAppMedia,saveImageVariant,imageWorkPending,galleryWorkPending} from '../src/features/imageStorage.js'
+import {storeImageUrl,validRaster,readMediaBody,mediaKey} from '../cloudflare/media.mjs'
+const png=new Blob([new Uint8Array([137,80,78,71,13,10,26,10,...new Array(16).fill(0)])],{type:'image/png'})
+const preview=new Blob(['preview'],{type:'image/webp'})
+test('import saves only preview and preserves original store URL; manual saves exact original blob',async()=>{
+  const events=[]
+  const options={fetchImage:async()=>png,compress:async original=>{assert.equal(original,png);return preview},upload:async(_c,_id,blob,_kind,variant)=>{events.push([blob,variant]);return 'https://local.test/'+variant}}
+  const url='https://play-lh.googleusercontent.com/example=w1200'
+  assert.deepEqual(await saveImageVariant(null,'app',url,'screenshot',options),{image_url:'https://local.test/preview',original_url:url})
+  assert.deepEqual(events,[[preview,'preview']])
+  events.length=0
+  assert.deepEqual(await saveImageVariant(null,'app',png,'icon',options),{image_url:'https://local.test/preview',original_url:'https://local.test/original'})
+  assert.deepEqual(events,[[preview,'preview'],[png,'original']])
+})
+test('media preparation retains existing original URLs and ignores manual link proxying',async()=>{
+  const kept='https://local.test/old.webp',original='https://local.test/old.jpg',selected='https://play-lh.googleusercontent.com/new=w1200'
+  const draft={icon_url:'https://manual.test/icon.png',screenshots_text:[kept,selected,'https://manual.test/a.png'].join('\n'),saved_screenshot_originals:{[kept]:original},imported_media:[selected],manual_screenshots:[png]}
+  const calls=[]
+  const result=await prepareAppMedia(null,'app',draft,{save:async(_c,_a,input,kind)=>{calls.push([input,kind]);return {image_url:'https://local.test/'+calls.length,original_url:typeof input==='string'?input:'https://local.test/raw.png'}}})
+  assert.deepEqual(calls,[[selected,'screenshot'],[png,'screenshot']])
+  assert.equal(result.icon_url,draft.icon_url)
+  assert.equal(result.screenshots[0].original_url,original)
+  assert.equal(result.screenshots[2].image_url,'https://manual.test/a.png')
+  assert.equal(imageWorkPending(draft),true)
+  assert.equal(galleryWorkPending({manual_icon:png}),false)
+  assert.equal(imageWorkPending({icon_url:draft.icon_url,imported_media:[selected]}),false)
+})
+test('media input is bounded and store image proxy rejects other hosts and credentials',async()=>{
+  for(const url of ['https://play-lh.googleusercontent.com.evil.test/x','https://127.0.0.1/x','https://a@play-lh.googleusercontent.com/x','http://play-lh.googleusercontent.com/x','https://is1-ssl.mzstatic.com/not-image/x'])assert.equal(storeImageUrl(url),null)
+  assert.ok(storeImageUrl('https://play-lh.googleusercontent.com/x=w1200'))
+  assert.ok(storeImageUrl('https://is1-ssl.mzstatic.com/image/x.png'))
+  assert.equal(validRaster(await png.arrayBuffer(),'image/png'),true)
+  assert.equal(validRaster(await png.arrayBuffer(),'image/webp'),false)
+  await assert.rejects(readMediaBody(png.stream(),10))
+  const bytes=await readMediaBody(png.stream(),24)
+  assert.equal(bytes.byteLength,24)
+  const app='00000000-0000-4000-8000-000000000001'
+  assert.equal(await mediaKey(app,bytes,'image/png'),await mediaKey(app,bytes,'image/png'))
+})

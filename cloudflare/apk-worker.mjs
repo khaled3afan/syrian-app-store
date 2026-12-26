@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 
 import {MAX_APK_BYTES, SINGLE_APK_BYTES, PART_BYTES, STORAGE_WARNING_BYTES, EXPIRY_MS, validApkSize, expectedPartBytes, completedParts, ownedMultipartPath, readExactPart} from './multipart.mjs'
+import {MEDIA_MAX_BYTES,MEDIA_PREVIEW_LIMITS,validMediaPath,mediaMime,validRaster,readMediaBody,mediaKey,storeImageUrl} from './media.mjs'
 const APK_MIME='application/vnd.android.package-archive'
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const validId=v=>typeof v==='string'&&new RegExp('^'+UUID+'$','i').test(v)
@@ -27,6 +28,25 @@ export class ApkQuota extends DurableObject {
       if(used.files>=10000)return false
       this.ctx.storage.sql.exec('INSERT INTO reservations(path,bytes) VALUES (?,?)',path,bytes)
       return true
+    })
+  }
+  async storeMedia(path,bytes,mime){
+    return this.exclusive(path,async()=>{
+      if(!validMediaPath(path)||mediaMime(path)!==mime||bytes.byteLength>MEDIA_MAX_BYTES||!validRaster(bytes,mime))return {ok:false,status:400,error:'صورة غير صالحة'}
+      if(await mediaKey(path.split('/')[0],bytes,mime)!==path)return {ok:false,status:400,error:'مسار الصورة غير مطابق'}
+      const reserved=this.ctx.storage.transactionSync(()=>{
+        const row=this.ctx.storage.sql.exec('SELECT bytes FROM reservations WHERE path=?',path).toArray()[0]
+        if(row)return row.bytes===bytes.byteLength
+        if(this.usage().files>=10000)return false
+        this.ctx.storage.sql.exec('INSERT INTO reservations(path,bytes) VALUES (?,?)',path,bytes.byteLength)
+        return true
+      })
+      if(!reserved)return {ok:false,status:429,error:'تعذر حجز مساحة الصورة'}
+      // App-scoped content addressing: repeat uploads reuse the same bytes, not another reservation.
+      let object=await this.env.APKS.head(path)
+      if(!object)object=await this.env.APKS.put(path,bytes,{httpMetadata:{contentType:mime}})
+      if(!object||object.size!==bytes.byteLength)return {ok:false,status:503,error:'تعذر تأكيد حفظ الصورة'}
+      return {ok:true,path,size:bytes.byteLength}
     })
   }
   release(path){
@@ -134,13 +154,15 @@ export class ApkQuota extends DurableObject {
     const remaining=this.ctx.storage.sql.exec("SELECT path FROM multipart WHERE state!='complete' LIMIT 1").toArray()
     if(remaining.length)await this.ctx.storage.setAlarm(Date.now()+60*60*1000)
   }
-  permitRead(){
+  permitRead(kind='apk'){
+    const image=kind==='media'
+    const prefix=image?'media:':''
     const now=new Date().toISOString()
-    const keys=['month:'+now.slice(0,7),'day:'+now.slice(0,10)]
+    const keys=[prefix+'month:'+now.slice(0,7),prefix+'day:'+now.slice(0,10)]
     return this.ctx.storage.transactionSync(()=>{
       for(const [i,key] of keys.entries()){
         const r=this.ctx.storage.sql.exec('SELECT count FROM counters WHERE period=?',key).toArray()[0]
-        if((r?.count||0)>=(i===0?500000:20000))return false
+        if((r?.count||0)>=(i===0?(image?1000000:500000):(image?50000:20000)))return false
       }
       for(const key of keys)this.ctx.storage.sql.exec('INSERT INTO counters(period,count) VALUES (?,1) ON CONFLICT(period) DO UPDATE SET count=count+1',key)
       return true
@@ -179,6 +201,19 @@ async function publishedSource(env,id){
   if(!s||!validPath(s.storage_path)||s.storage_path.split('/')[1]!==s.app_id)fail(404,'الملف غير متاح')
   return s
 }
+function mediaPublicUrl(u,path){return u.origin+'/media/'+path}
+async function publishedMedia(env,u,path){
+  const appId=path.split('/')[0],url=mediaPublicUrl(u,path)
+  const [app]=await sb(env,'/rest/v1/apps',null,{id:'eq.'+appId,status:'eq.published',select:'id,icon_url,icon_original_url',limit:'1'})
+  if(!app)return false
+  if(app.icon_url===url||app.icon_original_url===url)return true
+  // Exact URL match and same published application; no public bucket listing or draft access.
+  for(const field of ['image_url','original_url']){
+    const [shot]=await sb(env,'/rest/v1/app_screenshots',null,{app_id:'eq.'+appId,[field]:'eq.'+url,select:'id',limit:'1'})
+    if(shot)return true
+  }
+  return false
+}
 async function handle(req,env){
   const u=new URL(req.url)
   if(req.method==='GET'&&u.pathname==='/health')return json({ok:true})
@@ -189,7 +224,50 @@ async function handle(req,env){
     if(!object)fail(404,'الملف غير متاح')
     return new Response(object.body,{headers:{'Content-Type':'application/vnd.android.package-archive','Content-Disposition':'attachment; filename="app.apk"','Content-Length':String(object.size),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
   }
+  if(req.method==='GET'&&u.pathname.startsWith('/media/')){
+    const path=u.pathname.slice(7)
+    if(!validMediaPath(path)||u.search||!await publishedMedia(env,u,path))fail(404,'الصورة غير متاحة')
+    if(!await quota(env).permitRead('media'))fail(429,'بلغ عرض الصور حد الاستخدام الاحترازي')
+    const object=await env.APKS.get(path)
+    if(!object)fail(404,'الصورة غير متاحة')
+    return new Response(object.body,{headers:{'Content-Type':mediaMime(path),'Content-Length':String(object.size),'Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}})
+  }
   const who=await identity(req,env)
+  if(req.method==='GET'&&u.pathname==='/media-preview'&&who.admin){
+    const path=u.searchParams.get('path')
+    if(!validMediaPath(path))fail(400,'مسار الصورة غير صالح')
+    await canUpload(env,who,path.split('/')[0])
+    const object=await env.APKS.get(path)
+    if(!object)fail(404,'الصورة غير متاحة')
+    return new Response(object.body,{headers:{'Content-Type':mediaMime(path),'Content-Length':String(object.size),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+  }
+  if(req.method==='GET'&&u.pathname==='/media-import'&&who.admin){
+    const url=storeImageUrl(u.searchParams.get('url'))
+    if(!url)fail(400,'رابط صورة المتجر غير مدعوم')
+    const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'image/webp,image/png,image/jpeg'}})
+    const mime=(response.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase()
+    if(!response.ok||Number(response.headers.get('Content-Length'))>MEDIA_MAX_BYTES)fail(413,'صورة المتجر غير متاحة أو أكبر من 10 MB')
+    let bytes
+    try{bytes=await readMediaBody(response.body,MEDIA_MAX_BYTES)}catch{fail(413,'حجم الصورة غير صالح')}
+    if(!validRaster(bytes,mime))fail(415,'نوع صورة المتجر غير صالح')
+    return new Response(bytes,{headers:{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+  }
+  if(req.method==='POST'&&u.pathname==='/media-upload'&&who.admin){
+    const appId=u.searchParams.get('app'),kind=u.searchParams.get('kind'),variant=u.searchParams.get('variant')
+    await canUpload(env,who,appId)
+    if(!Object.hasOwn(MEDIA_PREVIEW_LIMITS,kind)||!['preview','original'].includes(variant))fail(400,'نوع الصورة غير صالح')
+    const max=variant==='preview'?MEDIA_PREVIEW_LIMITS[kind]:MEDIA_MAX_BYTES
+    const mime=req.headers.get('Content-Type')
+    if(variant==='preview'&&mime!=='image/webp')fail(415,'نسخة العرض يجب أن تكون WebP')
+    if(!['image/png','image/jpeg','image/webp'].includes(mime))fail(415,'نوع الصورة غير صالح')
+    if(Number(req.headers.get('Content-Length'))>max)fail(413,'الصورة أكبر من الحد المسموح')
+    let bytes
+    try{bytes=await readMediaBody(req.body,max)}catch{fail(413,'حجم الصورة غير صالح')}
+    if(!validRaster(bytes,mime))fail(415,'محتوى الصورة غير صالح')
+    const path=await mediaKey(appId,bytes,mime)
+    const result=await quota(env).storeMedia(path,bytes,mime)
+    return json(result.ok?{...result,url:mediaPublicUrl(u,path)}:result,result.ok?201:result.status||503)
+  }
   if(req.method==='GET'&&u.pathname==='/usage'&&who.admin)return json(await quota(env).usage())
   if(req.method==='GET'&&u.pathname==='/check'&&who.admin){
     const path=u.searchParams.get('path')

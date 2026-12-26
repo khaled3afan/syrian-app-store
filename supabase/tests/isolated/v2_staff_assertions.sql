@@ -34,7 +34,7 @@ begin
   perform public.staff_report_status(report,'open','resolved');
   perform public.admin_bulk_apps('category_add',selection,cat);
   if (public.staff_catalog()->'apps')::text like '%submitted_by%' then raise exception 'staff catalog leaked private fields';end if;
-  denied:=false;begin perform public.admin_bulk_apps('archive',selection,null);exception when raise_exception then denied:=true;end;
+  denied:=false;begin perform public.admin_bulk_apps('archive',selection,null);exception when insufficient_privilege then denied:=true;end;
   if not denied then raise exception 'category employee archived app';end if;
   if exists(select 1 from public.admin_activity) then raise exception 'staff audit visibility';end if;
   perform set_config('request.jwt.claim.sub',admin::text,true);

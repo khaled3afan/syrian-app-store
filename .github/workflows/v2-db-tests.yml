@@ -5,6 +5,7 @@ on:
     paths:
       - 'supabase/**'
       - 'scripts/test-v2-postgres.sh'
+      - 'scripts/test-v2-postgrest.sh'
       - '.github/workflows/v2-db-tests.yml'
   workflow_dispatch:
 permissions:
@@ -30,3 +31,8 @@ jobs:
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: bash scripts/test-v2-postgres.sh
+
+      - name: Test PostgREST HTTP transport and JWT permissions
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/test-v2-postgrest.sh

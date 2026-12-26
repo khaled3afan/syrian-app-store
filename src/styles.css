@@ -1030,3 +1030,5 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .new-app-slug button{justify-self:start}
 .import-icon-preview{width:64px;height:64px;border-radius:13px;object-fit:cover}
 .new-app-import .screenshot-editor-preview{max-width:100%}
+.gallery-quality{color:#e4eee8;text-align:center;font-size:12px;min-height:18px}
+.gallery-view:has(.gallery-quality) img{max-height:calc(100dvh - 205px)}

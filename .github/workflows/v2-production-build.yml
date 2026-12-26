@@ -1,0 +1,38 @@
+name: Build production Cloudflare Pages artifact
+on:
+  push:
+    branches: [release/v2.0]
+    paths: ['.github/workflows/v2-production-build.yml','src/**','cloudflare/public-seo.mjs','functions/**','public/**','vite.config.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - name: Build with the project's public configuration
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_BASE_PATH: /
+          VITE_R2_API: https://syrian-app-store-apks.motqn-preview.workers.dev
+        run: |
+          node --input-type=module -e 'const u=process.env.VITE_SUPABASE_URL,k=process.env.VITE_SUPABASE_PUBLISHABLE_KEY;if(u!=="https://ucqfqjrnvlcduduxnaud.supabase.co"||!(k?.startsWith("sb_publishable_")||JSON.parse(Buffer.from(k?.split(".")[1]||"","base64url")).role==="anon"))throw Error("Invalid public configuration")'
+          npm run build
+          cat cloudflare/public-seo.mjs > dist/_worker.js
+          printf '\nexport default {fetch:(request,env)=>publicSeo(request,env)}\n' >> dist/_worker.js
+          node --check dist/_worker.js
+          test -f dist/_routes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-pages-v2
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1

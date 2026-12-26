@@ -17,18 +17,30 @@ export function buildDownloadOptions(app){
   }
   for(const row of app?.app_platforms||[]){
     const store=safeExternalUrl(row.store_url),website=safeExternalUrl(row.website_url)
-    if(store)add(row.platform,{kind:'external',url:store,label:storeLabel(store,row.platform)})
-    if(website)add(row.platform,{kind:'external',url:website,label:'زيارة الموقع'})
+    if(store)add(row.platform,{key:'store:'+row.platform,kind:'external',url:store,label:storeLabel(store,row.platform)})
+    if(website)add(row.platform,{key:'website:'+row.platform,kind:'external',url:website,label:'زيارة الموقع'})
   }
   for(const s of app?.app_download_sources||[]){
     if(s.status!=='published')continue
     const hosted=s.source_type==='hosted_file'&&s.storage_path&&s.platform==='android'
     const url=safeExternalUrl(s.external_url)
     if(!hosted&&!url)continue
-    add(s.platform,{kind:hosted?'apk':'external',url:hosted?null:url,source:s,label:s.label||(hosted?'تحميل ملف APK مباشر':s.platform==='android'?'تنزيل APK (رابط خارجي)':'رابط تنزيل خارجي'),version:s.version_name})
+    add(s.platform,{key:'source:'+s.id,kind:hosted?'apk':'external',url:hosted?null:url,source:s,label:s.label||(hosted?'تحميل ملف APK مباشر':s.platform==='android'?'تنزيل APK (رابط خارجي)':'رابط تنزيل خارجي'),version:s.version_name})
+  }
+  for(const group of groups.values()){
+    group.options.sort((a,b)=>Number(b.key===app?.primary_download_key)-Number(a.key===app?.primary_download_key))
   }
   return [...groups.values()]
 }
 export function downloadGroups(app,preference,device){
-  return splitPlatformItems(buildDownloadOptions(app),preference,device)
+  const groups=splitPlatformItems(buildDownloadOptions(app),preference,device)
+  groups.primary.sort((a,b)=>Number(b.options[0]?.key===app?.primary_download_key)-Number(a.options[0]?.key===app?.primary_download_key))
+  return groups
+}
+
+export function mainDownloadOption(app,preference,device){
+  const {primary}=downloadGroups(app,preference,device)
+  const chosen=primary.find(g=>g.options[0]?.key===app?.primary_download_key)
+  const group=chosen||primary[0]
+  return group?{...group.options[0],platform:group.platform}:null
 }

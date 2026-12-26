@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from './lib/supabase'
 import { defaults, platformNames, blankForm, slug, normalize, publicName, readAppRoute, safeExternalUrl, validateReport, publicDeveloperFor, reportReasons } from './features/marketplaceHelpers.js'
 import { mergeMediaDraft, mergeStoreText, mergeNewAppStoreDraft, importableTextFields, splitImageLinks, supportedStoreUrl } from './features/mediaImport.js'
 import { getDownloadClientToken } from './features/downloadSafety.js'
+import {publishHostedApk} from './features/apkPublication.js'
 import { uploadApk, apkExists, isR2Path, r2DownloadUrl } from './features/apkStorage.js'
 import { ApkStorageUsage } from './components/ApkStorageUsage.jsx'
 import { InformationPage } from './pages/InformationPage.jsx'
@@ -664,10 +665,12 @@ export default function App() {
     if(!source||source.id!==id)return false
     const patch={status,published_at:status==='published'?new Date().toISOString():null}
     if(status==='published'&&source.source_type==='hosted_file'){
-      if(!source.storage_path){setMessage('مسار الملف غير متاح.');return false}
-      try{if(!await apkExists(supabase,source.storage_path))throw Error()}catch{setMessage('تعذر الوصول إلى الملف المرفوع. لم يتم النشر.');return false}
-      // Direct approval does not attest to any file, signer or malware review.
-      Object.assign(patch,{reviewed_sha256:null,reviewed_signature_sha256:null,review_note:null,reviewed_at:null})
+      try{
+        const result=await publishHostedApk(supabase,source)
+        setMessage('تم اعتماد مصدر التنزيل دون فحص.'+(result.cleanupPending.length?' بقي حذف الملف السابق من سجل الإصدارات.':''))
+        await refreshAdmin();await refreshCatalog()
+        return true
+      }catch(error){setMessage(error.message);await refreshAdmin();await refreshCatalog();return false}
     }
     const {data,error}=await supabase.from('app_download_sources').update(patch).eq('id',id).eq('status',source.status).select('id').maybeSingle()
     if(error||!data){setMessage(error?.message||'لم يتم تعديل المصدر؛ تحقق من الصلاحية والحالة الحالية.');return false}

@@ -10,6 +10,7 @@ const script=(await readFile(new URL('../cloudflare/apk-worker.mjs',import.meta.
   .replace("import { DurableObject } from 'cloudflare:workers'","class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}")
   .replace("'./multipart.mjs'",JSON.stringify(new URL('../cloudflare/multipart.mjs',import.meta.url).href))
   .replace("'./media.mjs'",JSON.stringify(new URL('../cloudflare/media.mjs',import.meta.url).href))
+  .replace("'./link-check.mjs'",JSON.stringify(new URL('../cloudflare/link-check.mjs',import.meta.url).href))
 const {ApkQuota,default:worker}=await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'))
 const id='00000000-0000-4000-8000-000000000001'
 const other='00000000-0000-4000-8000-000000000002'
@@ -185,4 +186,30 @@ test('store image relay is admin-only, bounded, and refuses redirects or arbitra
     redirected=true
     assert.equal((await worker.fetch(req(safe),env)).status,503)
   }finally{globalThis.fetch=originalFetch;db.close()}
+})
+test('link check route is admin-only, bounded and cannot request arbitrary destinations',async()=>{
+  const env={SUPABASE_URL:'https://db.test',SUPABASE_KEY:'test-key',STORE_ORIGIN:'https://store.test'}
+  const originalFetch=globalThis.fetch
+  let admin=false,external=0
+  globalThis.fetch=async(input,opts)=>{
+    const u=new URL(input)
+    if(u.pathname==='/auth/v1/user')return Response.json({id:other})
+    if(u.pathname==='/rest/v1/profiles')return Response.json([{role:admin?'admin':'developer'}])
+    assert.equal(u.hostname,'t.me')
+    assert.equal(opts.method,'HEAD')
+    assert.equal(opts.redirect,'manual')
+    external++
+    return new Response(null,{status:200})
+  }
+  const request=(url,auth=true)=>new Request('https://worker.test/check-link',{method:'POST',headers:auth?{Authorization:'Bearer test'}:{},body:JSON.stringify({url})})
+  try{
+    assert.equal((await worker.fetch(request('https://t.me/test',false),env)).status,401)
+    assert.equal((await worker.fetch(request('https://t.me/test'),env)).status,403)
+    admin=true
+    assert.equal((await worker.fetch(request('x'.repeat(5000)),env)).status,400)
+    assert.deepEqual(await (await worker.fetch(request('https://127.0.0.1/private'),env)).json(),{state:'manual'})
+    assert.equal(external,0)
+    assert.deepEqual(await (await worker.fetch(request('https://t.me/test'),env)).json(),{state:'responsive',status:200})
+    assert.equal(external,1)
+  }finally{globalThis.fetch=originalFetch}
 })

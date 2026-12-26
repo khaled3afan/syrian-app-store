@@ -60,3 +60,45 @@ export function mergeNewAppStoreDraft(draft,media,selected=[],sourceUrl=''){
   }
   return next
 }
+
+// Compare original store URLs, not stored compressed previews. Keep existing media references.
+function currentImageKey(url,original){return imageKey(original||url)}
+export function storeUpdateDiff(draft,media,replace=false){
+  const changes=importableTextFields.filter(field=>{
+    const value=media?.metadata?.[field]
+    return typeof value==='string'&&value.trim()&&value.trim()!==String(draft[field]||'').trim()
+  })
+  const icon=safeExternalUrl(media?.icon_url)
+  if(icon&&(draft.manual_icon||imageKey(icon)!==currentImageKey(draft.icon_url,draft.icon_url===draft.saved_icon_url?draft.saved_icon_original_url:null)))changes.push('icon')
+  const existing=splitImageLinks(draft.screenshots_text)
+  const byKey=new Map(existing.map(url=>[currentImageKey(url,draft.saved_screenshot_originals?.[url]),url]))
+  const incoming=new Map()
+  for(const value of media?.screenshots||[]){
+    const url=safeExternalUrl(value)
+    if(url&&!incoming.has(imageKey(url)))incoming.set(imageKey(url),url)
+  }
+  const newUrls=[...incoming].filter(([key])=>!byKey.has(key)).map(([,url])=>url)
+  const next=replace&&incoming.size?[...incoming].map(([key,url])=>byKey.get(key)||url):[...existing,...newUrls]
+  if(next.join('\n')!==existing.join('\n'))changes.push('screenshots')
+  return {changes,icon,newUrls,screenshots:next}
+}
+export function applyStoreUpdate(draft,media,selected=[],replace=false){
+  const delta=storeUpdateDiff(draft,media,replace)
+  const keys=selected.filter(key=>delta.changes.includes(key))
+  let next=mergeStoreText(draft,media?.metadata,keys)
+  const imported=new Set(draft.imported_media||[])
+  if(keys.includes('icon')){
+    next={...next,icon_url:delta.icon,manual_icon:null}
+    imported.add(delta.icon)
+  }
+  if(keys.includes('screenshots')){
+    next={...next,screenshots_text:delta.screenshots.join('\n')}
+    delta.newUrls.forEach(url=>imported.add(url))
+  }
+  return {...next,imported_media:[...imported]}
+}
+export function storeListingKey(value){
+  if(!supportedStoreUrl(value))return null
+  const u=new URL(value)
+  return u.hostname==='play.google.com'?'android:'+u.searchParams.get('id'):'ios:'+u.pathname.match(/\/id(\d+)(?:\/|$)/)[1]
+}

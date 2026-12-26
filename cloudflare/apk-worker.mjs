@@ -1,3 +1,4 @@
+import {checkTrustedLink} from './link-check.mjs'
 import { DurableObject } from 'cloudflare:workers'
 
 import {MAX_APK_BYTES, SINGLE_APK_BYTES, PART_BYTES, STORAGE_WARNING_BYTES, EXPIRY_MS, validApkSize, expectedPartBytes, completedParts, ownedMultipartPath, readExactPart} from './multipart.mjs'
@@ -233,6 +234,12 @@ async function handle(req,env){
     return new Response(object.body,{headers:{'Content-Type':mediaMime(path),'Content-Length':String(object.size),'Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}})
   }
   const who=await identity(req,env)
+  if(req.method==='POST'&&u.pathname==='/check-link'){
+    if(!who.admin)fail(403,'غير مصرح')
+    let body
+    try{body=JSON.parse(new TextDecoder().decode(await readMediaBody(req.body,4096)))}catch{fail(400,'طلب غير صالح')}
+    return json(await checkTrustedLink(body?.url))
+  }
   if(req.method==='GET'&&u.pathname==='/media-preview'&&who.admin){
     const path=u.searchParams.get('path')
     if(!validMediaPath(path))fail(400,'مسار الصورة غير صالح')

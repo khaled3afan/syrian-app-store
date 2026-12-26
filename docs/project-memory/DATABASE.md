@@ -7,3 +7,8 @@
 - `public.app_screenshots`: app_id مقابل apps مع حذف تابع، image_url وalt_text وsort_order. القراءة العامة مرتبطة بالنشر، الإدراج للإدارة أو مالك تطبيق pending. المصدر: schema.sql.
 - `public.app_download_sources`: app_id,platform,source_type,external_url,storage_path,status,created_by. العام يقرأ المصادر المنشورة التابعة لتطبيق منشور. الإدارة تديرها؛ المطور المعتمد يضيف pending وفق السياسة. قيد direct_apk_publication.sql يجيز نشر APK دون أدلة الفحص. ملف R2 خاص، Worker يتحقق من نشر التطبيق والمصدر قبل تقديمه.
 - التدفق الجديد (فرع release/v2.0): إنشاء المدير draft ثم إدراج التصنيفات والمنصات واللقطات والمصدر الاختياري ثم update status=published مع التحقق من الصف. لا تغيير لمخطط DB؛ هذا ليس معاملة ذرية. اختبار الواجهة مع قاعدة معزولة لم ينفذ بعد. المطور يبقى pending.
+
+## دفتر حجوزات Cloudflare R2 (ليس جدول Supabase)
+- `ApkQuota` DO يحتفظ بجدول reservations(path,bytes) القديم وcounters لعمليات القراءة. الفرع 2.0 يضيف جدول multipart(path,bytes,upload_id,parts,state,touched) باستخدام CREATE TABLE IF NOT EXISTS، ولا يصفر الحجوزات القديمة. عتبة 9 GB تنبيه فقط.
+- مسارات الملفات لا تتغير: user UUID/app UUID/r2/object UUID.apk؛ جلسة الرفع مقيدة بمستخدمها وتطبيقها. الأجزاء المحفوظة تُجمع بأرقامها وETag من الخادم لا من مدخلات المتصفح. الجلسات غير المكتملة تُلغى بعد 24 ساعة خمول مع إبقاء الحجز إذا تعذر إثبات الإلغاء؛ لا حذف للأصل المكتمل من مسار الإلغاء.
+- المصدر: cloudflare/apk-worker.mjs وcloudflare/multipart.mjs؛ تحقق محلي باختبارات SQLite/R2 مزيفة، ولم تطبق على الخدمة الحية أو تختبر استعادة الحجوزات.

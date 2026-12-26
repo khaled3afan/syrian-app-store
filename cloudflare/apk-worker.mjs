@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 
-const LIMIT=8_000_000_000
-const MAX_FILE=90_000_000
+import {MAX_APK_BYTES, SINGLE_APK_BYTES, PART_BYTES, STORAGE_WARNING_BYTES, EXPIRY_MS, validApkSize, expectedPartBytes, completedParts, ownedMultipartPath, readExactPart} from './multipart.mjs'
+const APK_MIME='application/vnd.android.package-archive'
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const validId=v=>typeof v==='string'&&new RegExp('^'+UUID+'$','i').test(v)
 const validPath=v=>typeof v==='string'&&new RegExp('^'+UUID+'/'+UUID+'/r2/'+UUID+'\\.apk$','i').test(v)
@@ -10,24 +10,130 @@ class HttpError extends Error{constructor(status,message){super(message);this.st
 function fail(status,message){throw new HttpError(status,message)}
 
 // One coordination atom: the dedicated bucket's aggregate quota. Persist reservations
-// before starting uploads; an interrupted upload can overcount but cannot exceed the cap.
+// before starting uploads; an interrupted upload can overcount. 9 GB is a warning, not a cap.
 export class ApkQuota extends DurableObject {
   constructor(ctx,env){
     super(ctx,env)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS reservations (path TEXT PRIMARY KEY, bytes INTEGER NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS counters (period TEXT PRIMARY KEY, count INTEGER NOT NULL)')
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS multipart (path TEXT PRIMARY KEY, bytes INTEGER NOT NULL, upload_id TEXT, parts TEXT NOT NULL, state TEXT NOT NULL, touched INTEGER NOT NULL)')
+    this.active=new Set()
   }
-  usage(){const x=this.ctx.storage.sql.exec('SELECT COALESCE(SUM(bytes),0) AS bytes, COUNT(*) AS files FROM reservations').one();return {...x,limit:LIMIT,maxFile:MAX_FILE}}
+  usage(){const x=this.ctx.storage.sql.exec('SELECT COALESCE(SUM(bytes),0) AS bytes, COUNT(*) AS files FROM reservations').one();return {...x,limit:STORAGE_WARNING_BYTES,warningAt:STORAGE_WARNING_BYTES,maxFile:MAX_APK_BYTES,warning:x.bytes>=STORAGE_WARNING_BYTES}}
   reserve(path,bytes){
-    if(!validPath(path)||!Number.isSafeInteger(bytes)||bytes<5||bytes>MAX_FILE)return false
+    if(!validPath(path)||!validApkSize(bytes))return false
     return this.ctx.storage.transactionSync(()=>{
       const used=this.usage()
-      if(used.bytes+bytes>LIMIT||used.files>=10000)return false
+      if(used.files>=10000)return false
       this.ctx.storage.sql.exec('INSERT INTO reservations(path,bytes) VALUES (?,?)',path,bytes)
       return true
     })
   }
-  release(path){this.ctx.storage.sql.exec('DELETE FROM reservations WHERE path=?',path)}
+  release(path){
+    this.ctx.storage.transactionSync(()=>{
+      this.ctx.storage.sql.exec('DELETE FROM multipart WHERE path=?',path)
+      this.ctx.storage.sql.exec('DELETE FROM reservations WHERE path=?',path)
+    })
+  }
+  session(path){return this.ctx.storage.sql.exec('SELECT * FROM multipart WHERE path=?',path).toArray()[0]}
+  canDelete(path){
+    const row=this.session(path)
+    return !this.active.has(path)&&(!row||row.state==='complete')
+  }
+  async exclusive(path,work){
+    if(this.active.has(path))return {ok:false,error:'عملية رفع أخرى جارية لهذا الملف',status:409}
+    this.active.add(path)
+    try{return await work()}finally{this.active.delete(path)}
+  }
+  async scheduleCleanup(){
+    const next=await this.ctx.storage.getAlarm()
+    if(next===null)await this.ctx.storage.setAlarm(Date.now()+60*60*1000)
+  }
+  async beginMultipart(path,bytes){
+    return this.exclusive(path,async()=>{
+      if(!validPath(path)||bytes<=SINGLE_APK_BYTES||!validApkSize(bytes)||this.session(path))return {ok:false,status:400,error:'حجم أو مسار غير صالح'}
+      const reserved=this.ctx.storage.transactionSync(()=>{
+        const used=this.usage()
+        if(used.files>=10000)return false
+        this.ctx.storage.sql.exec('INSERT INTO reservations(path,bytes) VALUES (?,?)',path,bytes)
+        this.ctx.storage.sql.exec("INSERT INTO multipart(path,bytes,parts,state,touched) VALUES (?,?,'[]','starting',?)",path,bytes,Date.now())
+        return true
+      })
+      if(!reserved)return {ok:false,status:429,error:'بلغ عدد حجوزات الرفع الحد الاحترازي'}
+      try{
+        await this.scheduleCleanup()
+        const upload=await this.env.APKS.createMultipartUpload(path,{httpMetadata:{contentType:APK_MIME}})
+        this.ctx.storage.sql.exec("UPDATE multipart SET upload_id=?,state='open',touched=? WHERE path=?",upload.uploadId,Date.now(),path)
+        return {ok:true,path,partBytes:PART_BYTES}
+      }catch{
+        // No part can have been accepted before the session becomes open. Keep uncertain
+        // reservations for reconciliation rather than undercounting storage.
+        return {ok:false,status:503,error:'تعذر بدء الرفع المجزأ'}
+      }
+    })
+  }
+  async putMultipartPart(path,number,bytes){
+    return this.exclusive(path,async()=>{
+      const row=this.session(path)
+      if(!row||row.state!=='open'||!row.upload_id)return {ok:false,status:404,error:'جلسة الرفع غير متاحة'}
+      const expected=expectedPartBytes(row.bytes,number)
+      if(!expected||bytes.byteLength!==expected)return {ok:false,status:400,error:'حجم الجزء غير مطابق'}
+      // Retrying a part replaces the same numbered part, not a second reservation.
+      await this.scheduleCleanup()
+      this.ctx.storage.sql.exec('UPDATE multipart SET touched=? WHERE path=?',Date.now(),path)
+      const upload=this.env.APKS.resumeMultipartUpload(path,row.upload_id)
+      const part=await upload.uploadPart(number,bytes)
+      const parts=JSON.parse(row.parts).filter(p=>p.partNumber!==number)
+      parts.push({partNumber:number,etag:part.etag,bytes:expected})
+      this.ctx.storage.sql.exec('UPDATE multipart SET parts=?,touched=? WHERE path=?',JSON.stringify(parts),Date.now(),path)
+      return {ok:true,partNumber:number}
+    })
+  }
+  async finishMultipart(path){
+    return this.exclusive(path,async()=>{
+      const row=this.session(path)
+      if(!row||!row.upload_id)return {ok:false,status:404,error:'جلسة الرفع غير متاحة'}
+      const parts=completedParts(row.bytes,JSON.parse(row.parts))
+      if(!parts)return {ok:false,status:409,error:'بعض أجزاء الملف غير مكتملة'}
+      // Recover a completion whose response was lost, without writing a second object.
+      let object=await this.env.APKS.head(path)
+      if(!object&&row.state==='open'){
+        this.ctx.storage.sql.exec('UPDATE multipart SET touched=? WHERE path=?',Date.now(),path)
+        object=await this.env.APKS.resumeMultipartUpload(path,row.upload_id).complete(parts)
+      }
+      if(!object||object.size!==row.bytes)return {ok:false,status:409,error:'تعذر تأكيد حجم الملف المكتمل'}
+      this.ctx.storage.sql.exec("UPDATE multipart SET state='complete',touched=? WHERE path=?",Date.now(),path)
+      return {ok:true,path,size:object.size}
+    })
+  }
+  async abortMultipart(path,staleBefore=null){
+    return this.exclusive(path,async()=>{
+      const row=this.session(path)
+      if(!row)return {ok:true}
+      if(staleBefore!==null&&row.touched>staleBefore)return {ok:true,skipped:true}
+      // Never delete an object that may just have completed or already been published.
+      const object=await this.env.APKS.head(path)
+      if(object){
+        if(object.size!==row.bytes)return {ok:false,status:409,error:'حجم الملف غير مطابق؛ يلزم مراجعة التخزين'}
+        this.ctx.storage.sql.exec("UPDATE multipart SET state='complete',touched=? WHERE path=?",Date.now(),path)
+        return {ok:true,completed:true,path,size:object.size}
+      }
+      if(row.state==='complete')return {ok:false,status:409,error:'حالة الملف المكتمل غير مؤكدة'}
+      if(row.upload_id)await this.env.APKS.resumeMultipartUpload(path,row.upload_id).abort()
+      // A starting session with no upload ID could not have accepted any parts.
+      this.release(path)
+      return {ok:true}
+    })
+  }
+  async alarm(){
+    const cutoff=Date.now()-EXPIRY_MS
+    const rows=this.ctx.storage.sql.exec("SELECT path FROM multipart WHERE state!='complete' AND touched<=? LIMIT 10",cutoff).toArray()
+    for(const row of rows){
+      try{await this.abortMultipart(row.path,cutoff)}catch{/* keep reservation on uncertain outcome */}
+    }
+    const remaining=this.ctx.storage.sql.exec("SELECT path FROM multipart WHERE state!='complete' LIMIT 1").toArray()
+    if(remaining.length)await this.ctx.storage.setAlarm(Date.now()+60*60*1000)
+  }
   permitRead(){
     const now=new Date().toISOString()
     const keys=['month:'+now.slice(0,7),'day:'+now.slice(0,10)]
@@ -90,15 +196,41 @@ async function handle(req,env){
     if(!validPath(path))fail(400,'مسار غير صالح')
     return json({exists:!!await env.APKS.head(path)})
   }
+  if(req.method==='POST'&&u.pathname==='/multipart/start'){
+    const appId=u.searchParams.get('app')
+    await canUpload(env,who,appId)
+    const size=Number(u.searchParams.get('size'))
+    if(!validApkSize(size)||size<=SINGLE_APK_BYTES)fail(413,'حجم الملف المجزأ غير صالح (الحد 200 MB)')
+    const path=who.id+'/'+appId+'/r2/'+crypto.randomUUID()+'.apk'
+    const result=await quota(env).beginMultipart(path,size)
+    return json(result,result.ok?201:result.status||503)
+  }
+  if(req.method==='POST'&&['/multipart/part','/multipart/complete','/multipart/abort'].includes(u.pathname)){
+    const appId=u.searchParams.get('app'),path=u.searchParams.get('path')
+    if(!validPath(path)||!validId(appId)||!ownedMultipartPath(path,who.id,appId))fail(403,'جلسة رفع غير مصرح بها')
+    await canUpload(env,who,appId)
+    const ledger=quota(env)
+    let result
+    if(u.pathname==='/multipart/part'){
+      const number=Number(u.searchParams.get('number')),length=Number(req.headers.get('Content-Length'))
+      if(!Number.isInteger(number)||number<1||number>Math.ceil(MAX_APK_BYTES/PART_BYTES)||length<1||length>PART_BYTES||!Number.isSafeInteger(length))fail(413,'الجزء غير صالح')
+      if(req.headers.get('Content-Type')!==APK_MIME)fail(415,'نوع الملف غير صالح')
+      let bytes
+      try{bytes=await readExactPart(req.body,length)}catch{fail(400,'طول الجزء غير مطابق')}
+      result=await ledger.putMultipartPart(path,number,bytes)
+    }else if(u.pathname==='/multipart/complete')result=await ledger.finishMultipart(path)
+    else result=await ledger.abortMultipart(path)
+    return json(result,result.ok?200:result.status||503)
+  }
   if(req.method==='POST'&&u.pathname==='/upload'){
     const appId=u.searchParams.get('app')
     await canUpload(env,who,appId)
     const size=Number(req.headers.get('Content-Length'))
-    if(!Number.isSafeInteger(size)||size<5||size>MAX_FILE||!req.body)fail(413,'حجم الملف غير صالح (الحد 90 MB)')
+    if(!Number.isSafeInteger(size)||size<5||size>SINGLE_APK_BYTES||!req.body)fail(413,'حجم الملف غير صالح (الحد 90 MB)')
     if(req.headers.get('Content-Type')!=='application/vnd.android.package-archive')fail(415,'نوع الملف غير صالح')
     const path=who.id+'/'+appId+'/r2/'+crypto.randomUUID()+'.apk'
     const ledger=quota(env)
-    if(!await ledger.reserve(path,size))fail(413,'بلغ التخزين الحد الاحترازي 8 GB')
+    if(!await ledger.reserve(path,size))fail(413,'بلغ عدد حجوزات الرفع الحد الاحترازي')
     try{
       const object=await env.APKS.put(path,req.body,{httpMetadata:{contentType:'application/vnd.android.package-archive'}})
       if(!object||object.size!==size){await env.APKS.delete(path);await ledger.release(path);fail(400,'تعذر حفظ الملف بالكامل')}
@@ -114,6 +246,7 @@ async function handle(req,env){
     const rows=await sb(env,'/rest/v1/app_download_sources',who.token,{storage_path:'eq.'+path,select:'id,status',status:'neq.archived',limit:'1'})
     // All references must first be archived; never erase a live or pending source.
     if(rows.length)fail(409,'أرشف كل مصادر الملف قبل حذفه')
+    if(!await quota(env).canDelete(path))fail(409,'الرفع المجزأ لم يكتمل بعد')
     await env.APKS.delete(path)
     await quota(env).release(path)
     return json({ok:true})

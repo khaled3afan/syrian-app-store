@@ -88,6 +88,7 @@ export default function App() {
   const catalogGeneration=useRef(0)
   const submitLock=useRef(false)
   const [submitBusy,setSubmitBusy]=useState(false)
+  const [apkUploadProgress,setApkUploadProgress]=useState(null)
   const downloadLock=useRef(false)
   const [catalogError,setCatalogError] = useState('')
   const [query,setQuery] = useState('')
@@ -439,7 +440,7 @@ export default function App() {
     if(screenshotLinks.length>20||screenshotLinks.some(url=>!safeExternalUrl(url))){setMessage('أدخل 20 رابط صورة صالحًا كحد أقصى.');return}
     if(isAdmin&&!validAppSlug(newAppSlug)){setMessage('أدخل معرّف رابط صالحاً بالحروف أو الأرقام والنقاط والشرطات.');return}
     if(isAdmin&&slugConflict(newAppSlug,[...apps,...adminData.allApps])){setMessage('معرّف الرابط مستخدم بالفعل؛ اختر معرّفاً آخر.');return}
-    submitLock.current=true;setSubmitBusy(true)
+    submitLock.current=true;setSubmitBusy(true);setApkUploadProgress(null)
     let createdId=null,finished=false
     try {
     const selected=Object.entries(form.platforms).filter(([,v])=>v.enabled).map(([key])=>key)
@@ -482,7 +483,7 @@ export default function App() {
     if(form.apk_url.trim()) sources.push({app_id:created.id,platform:'android',source_type:'external_file',external_url:form.apk_url.trim(),version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     if(form.apk_file){
       let path
-      try{path=await uploadApk(supabase,created.id,form.apk_file)}
+      try{path=await uploadApk(supabase,created.id,form.apk_file,{onProgress:setApkUploadProgress})}
       catch(error){setMessage('تم حفظ التطبيق، لكن تعذر رفع APK. أعد رفعه من مصادر التنزيل: '+error.message);return}
       sources.push({app_id:created.id,platform:'android',source_type:'hosted_file',storage_path:path,version_name:form.version_name||null,release_notes:form.release_notes||null,status,created_by:session.user.id,published_at:isAdmin?new Date().toISOString():null})
     }
@@ -499,7 +500,7 @@ export default function App() {
     setForm(blankForm());setNewAppMode('manual');setNewAppFormKey(k=>k+1)
     await refreshCatalog()
     if(isAdmin)await refreshAdmin()
-    }catch{setMessage('تعذر إكمال حفظ التطبيق. تحقق من قائمة التطبيقات قبل إعادة الإرسال.')}finally{if(isAdmin&&createdId&&!finished){await refreshAdmin();await refreshCatalog()}submitLock.current=false;setSubmitBusy(false)}
+    }catch{setMessage('تعذر إكمال حفظ التطبيق. تحقق من قائمة التطبيقات قبل إعادة الإرسال.')}finally{if(isAdmin&&createdId&&!finished){await refreshAdmin();await refreshCatalog()}submitLock.current=false;setSubmitBusy(false);setApkUploadProgress(null)}
   }
 
   async function submitVersion(e,app) {
@@ -996,7 +997,7 @@ export default function App() {
       </fieldset>
       {isAdmin&&<AdminDraftPreview draft={form} platformNames={platformNames}/>}
       <div className="notice">{isAdmin?'سيتم نشر التطبيق مباشرة من حساب الإدارة.':'لن يظهر التطبيق للزوار حتى تراجعه الإدارة وتوافق عليه.'} يمكن الجمع بين رابط المتجر وملف APK. {isAdmin?'ينشر الملف دون فحص.':'يبقى الملف بانتظار اعتماد الإدارة.'}</div>
-      <button className="primary" disabled={submitBusy||newAppImporting}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
+      {submitBusy&&apkUploadProgress!==null&&<div role="status">رفع APK: {apkUploadProgress}% <progress max={100} value={apkUploadProgress}/></div>}<button className="primary" disabled={submitBusy||newAppImporting}>{submitBusy?'جارٍ حفظ التطبيق...':isAdmin?'إضافة ونشر التطبيق':'إرسال للمراجعة'}</button>{isAdmin&&findDuplicateApp(form.name,[...apps,...adminData.allApps])&&<button type="button" className="secondary" onClick={()=>{const match=findDuplicateApp(form.name,[...apps,...adminData.allApps]);setAdminSourceTarget(match.id);setAdminTab('applications');location.hash='/admin'}}>إدارة ملفات التطبيق الموجود</button>}{message&&<p className="message">{message}</p>}
     </form>}</main>}
 
     {(route==='account'||(route==='dashboard'&&(!session||!developer)))&&<AccountPage authReady={authReady} session={session} profile={profile} developer={developer} isAdmin={isAdmin} profileName={profileName} onNameChange={setProfileName} saving={profileSaving} onSave={saveProfile} onPassword={()=>{setEmail(session?.user?.email||'');setMessage('');setAuthMode('reset');setLoginOpen(true)}} onSignOut={signOut} onLogin={requestLogin} onSignup={()=>{setMessage('');setAuthMode('signup');setLoginOpen(true)}} favorites={favoriteState} updates={updates} message={message}/>}
@@ -1026,7 +1027,7 @@ export default function App() {
       <div className="dashboard-actions"><a className="primary" href="#/submit">+ إضافة تطبيق إدارياً</a><button className="secondary" onClick={()=>{refreshCatalog();refreshAdmin()}}>تحديث البيانات ↻</button></div>
       {adminLoadError&&<p className="message admin-load-warning">تعذر تحميل بعض أقسام الإدارة: {adminLoadError}</p>}
       <nav className="admin-tabs" aria-label="أقسام لوحة الإدارة">{[['overview','نظرة عامة'],['home','إدارة الرئيسية'],['applications','التطبيقات'],['users','المستخدمون'],['developers','المطورون'],['categories','التصنيفات'],['requests','الطلبات والمراجعات'],['reports','البلاغات'],['promotions','الترويج'],['tags','الوسوم']].map(([key,label])=><button type="button" key={key} className={adminTab===key?'active':''} onClick={()=>setAdminTab(key)}>{label}{key==='applications'&&adminDirty?' •':''}</button>)}</nav>
-      <ApkStorageUsage client={supabase}/>
+      <ApkStorageUsage client={supabase} userId={session.user.id}/>
       <div className="admin-overview-grid admin-tab-panel" data-admin-section="overview">
         <button type="button" onClick={()=>setAdminTab("applications")}><b>{adminData.allApps.length}</b><small>كل التطبيقات</small></button>
         <button type="button" onClick={()=>setAdminTab("requests")}><b>{adminData.apps.length+adminData.developers.length+adminData.sources.length+adminData.versions.length+adminData.changes.length+adminData.transfers.length}</b><small>طلبات بانتظار القرار</small></button>

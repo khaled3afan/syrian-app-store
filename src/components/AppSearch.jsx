@@ -24,7 +24,7 @@ export function AppSearch({query,onChange,apps,placeholder,label='البحث',on
       {home&&<button type="submit">بحث</button>}
     </form>
     {expanded&&<div className="search-results">
-      <div id={listId} role="listbox" aria-label="اقتراحات أسماء التطبيقات">{suggestions.map((a,i)=><a href={'#/app/'+encodeURIComponent(a.slug)} key={a.id} id={listId+'-'+i} role="option" aria-selected={i===active} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(a)}><AppIcon name={a.name} url={a.icon_url}/><span><b>{a.name}</b></span><em>←</em></a>)}</div>
+      <div id={listId} role="listbox" aria-label="اقتراحات أسماء التطبيقات">{suggestions.map((a,i)=><a href={'#/app/'+encodeURIComponent(a.slug)} key={a.id} id={listId+'-'+i} role="option" aria-selected={i===active} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(a)}><AppIcon name={a.name} url={a.icon_url}/><span><b>{a.name}</b>{suggestions.some(other=>other.id!==a.id&&other.name===a.name)&&<small>{a.original_developer_name||a.tagline||a.slug}</small>}</span><em>←</em></a>)}</div>
       {!suggestions.length&&<div className="search-no-results">لا توجد أسماء مطابقة. {home?'ابحث لعرض النتائج في الوصف والمطور والتصنيف.':'النتائج أدناه تشمل الوصف والمطور والتصنيف.'}</div>}
       {home&&<button type="button" className="all-search-results" onClick={()=>{setFocused(false);onSubmit?.(query)}}>عرض جميع نتائج البحث ←</button>}
     </div>}

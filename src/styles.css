@@ -1337,3 +1337,6 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .admin-recent-row small{color:var(--store-muted);font-size:13px}
 .admin-recent-row button{min-height:44px;flex:none}
 @container(max-width:580px){.home-editor-preview .home-showcase{grid-template-columns:1fr}.home-editor-preview .home-hero-copy{padding:18px}.home-editor-preview .home-hero-art{min-height:160px;padding:16px}.home-editor-preview .home-hero-copy h2{font-size:27px}.home-editor-preview .home-pick-grid,.home-editor-preview .home-mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.editor-heading-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.editor-heading-actions button{min-height:44px}
+@media(max-width:580px){.admin-workspace .app-editor-heading{align-items:flex-start;flex-wrap:wrap}.editor-heading-actions{justify-content:flex-start}.home-hero-copy{padding:18px 17px 4px}.home-hero-copy h2{font-size:28px;line-height:1.26;margin:7px 0}.home-hero-copy p{margin-bottom:11px}.home-hero-art{min-height:140px;padding-block:9px 16px}.hero-pick-link{padding-bottom:43px}.hero-pick .quick-card-button{min-height:40px}}

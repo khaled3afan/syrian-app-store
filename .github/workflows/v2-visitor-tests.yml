@@ -1,7 +1,7 @@
 name: v2 synthetic visitor tests
 on:
   push:
-    branches: [release/v2.0]
+    branches: [release/v2.0, "ux/**"]
     paths: ['src/**','scripts/visitor-browser-smoke.cjs','scripts/synthetic-preview-smoke.cjs','scripts/build-synthetic-preview.mjs','vite.config.js','.github/workflows/v2-visitor-tests.yml']
   workflow_dispatch:
 permissions:

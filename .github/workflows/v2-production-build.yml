@@ -1,7 +1,7 @@
 name: Build production Cloudflare Pages artifact
 on:
   push:
-    branches: [release/v2.0]
+    branches: [release/v2.0, "ux/**"]
     paths: ['.github/workflows/v2-production-build.yml','src/**','cloudflare/public-seo.mjs','functions/**','public/**','vite.config.js']
   workflow_dispatch:
 permissions:

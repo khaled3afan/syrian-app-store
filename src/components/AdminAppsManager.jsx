@@ -4,7 +4,7 @@ import {AppIcon} from './AppIcon.jsx'
 import {appCategoryIds,appStatusLabels,filterAdminApps,bulkEligibility,applyBulkApps,BULK_LIMIT} from '../features/adminApps.js'
 
 export function AdminAppsManager({client,apps,categories,query,setQuery,status,setStatus,downloads,onEdit,onSources,onFeatured,onRestore,onArchive,onChanged,editorOpen,busy,onBusy,staffPermissions=null}){
-  const [view,setView]=useState('table'),[category,setCategory]=useState('all'),[sort,setSort]=useState('recent')
+  const [view,setView]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width: 750px)').matches?'cards':'table'),[category,setCategory]=useState('all'),[sort,setSort]=useState('recent')
   const [selected,setSelected]=useState({}),[action,setAction]=useState(''),[categoryId,setCategoryId]=useState(''),[message,setMessage]=useState('')
   const lock=useRef(false),master=useRef(null)
   const rows=filterAdminApps(apps,{query,status,category,sort})

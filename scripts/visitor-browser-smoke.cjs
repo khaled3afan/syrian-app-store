@@ -2,7 +2,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fixture=[{id:'a1',name:'تطبيق تجريبي',slug:'sample-app',tagline:'خدمة سورية',description:'خدمة لإدارة الأموال',category_id:'c1',category:{id:'c1',slug:'finance',name_ar:'مال'},platform:'android',app_platforms:[{id:'p1',platform:'android',store_url:'https://example.invalid/store'}],is_featured:true,listing_source:'admin',created_at:'2026-01-01',status:'published'},{id:'a2',name:'محفظة تجريبية',slug:'sample-wallet',description:'وصف مالي',category_id:'c1',category:{id:'c1',slug:'finance',name_ar:'مال'},platform:'web',app_platforms:[{id:'p2',platform:'web',website_url:'https://example.invalid/'}],listing_source:'admin',created_at:'2026-01-02',status:'published'}];
 (async()=>{
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 const context=await browser.newContext({viewport:{width:360,height:800},isMobile:true,hasTouch:true,deviceScaleFactor:1,colorScheme:'dark',userAgent:'Mozilla/5.0 Android Mobile'});
 const page=await context.newPage(),errors=[];
 page.setDefaultTimeout(15000);

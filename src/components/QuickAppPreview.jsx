@@ -16,10 +16,10 @@ export function ShareControls({app}){
   }
   return <div className="share-controls"><button type="button" className="secondary" disabled={busy} onClick={()=>share(false)}><Share2 size={18}/> مشاركة</button><button type="button" className="secondary" disabled={busy} onClick={()=>share(true)}><Copy size={17}/> نسخ الرابط</button>{status==='manual'?<label className="share-fallback">انسخ الرابط يدويًا<input dir="ltr" readOnly value={appShareUrl(app.slug)} onFocus={e=>e.target.select()}/></label>:status&&<small role="status">{status}</small>}</div>
 }
-export function QuickCard({app,children,mini=false}){
+export function QuickCard({app,children,mini=false,feature=false}){
   const open=useContext(QuickPreviewContext)
   if(!open)return children
-  return <div className={'quick-card-wrap'+(mini?' mini':'')}>{children}<button type="button" className="quick-card-button" aria-label={'معاينة '+app.name} title="معاينة سريعة" onClick={()=>open(app.id)}><Eye size={18}/></button></div>
+  return <div className={'quick-card-wrap'+(mini?' mini':'')+(feature?' feature-quick-card':'')}>{children}<button type="button" className="quick-card-button" aria-label={'معاينة '+app.name} title="معاينة سريعة" onClick={()=>open(app.id)}><Eye size={16} aria-hidden="true"/><span>معاينة</span></button></div>
 }
 export function QuickPreviewProvider({apps,route,children}){
   const [id,setId]=useState(null)

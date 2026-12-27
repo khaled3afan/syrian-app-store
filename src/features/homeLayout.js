@@ -4,7 +4,7 @@ import {appPlatforms} from './catalog.js'
 export const HOME_SECTION_ORDER=['featured','categories','recommended','collections','web','popular','new']
 export const SECTION_LABELS={featured:'البطاقة المميزة',categories:'التصنيفات',recommended:'تطبيقات مختارة',collections:'مجموعات حسب الاحتياج',web:'خدمات الويب فقط',popular:'الأكثر رواجاً',new:'أضيف حديثاً'}
 export const HOME_LAYOUTS={grid:'شبكة مربعات',list:'قائمة',shelf:'شريط أفقي قابل للتمرير',ranked:'قائمة مرقّمة'}
-export const HOME_DEFAULT_LAYOUTS={recommended:'grid',web:'shelf',popular:'ranked',new:'shelf'}
+export const HOME_DEFAULT_LAYOUTS={recommended:'grid',web:'shelf',popular:'ranked',new:'grid'}
 export const HOME_SOURCES={manual:'تطبيقات مختارة يدوياً',category:'تصنيف محدد',all:'جميع التطبيقات',new:'الأحدث',popular:'الأكثر رواجاً',recommended:'ترشيحات المتجر',web:'خدمات الويب فقط'}
 export const MAX_CUSTOM_SECTIONS=12
 const isCustomKey=key=>typeof key==='string'&&/^custom-[a-z0-9-]{1,53}$/.test(key)

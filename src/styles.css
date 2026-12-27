@@ -1340,3 +1340,5 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible {o
 .editor-heading-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .editor-heading-actions button{min-height:44px}
 @media(max-width:580px){.admin-workspace .app-editor-heading{align-items:flex-start;flex-wrap:wrap}.editor-heading-actions{justify-content:flex-start}.home-hero-copy{padding:18px 17px 4px}.home-hero-copy h2{font-size:28px;line-height:1.26;margin:7px 0}.home-hero-copy p{margin-bottom:11px}.home-hero-art{min-height:140px;padding-block:9px 16px}.hero-pick-link{padding-bottom:43px}.hero-pick .quick-card-button{min-height:40px}}
+@media(min-width:761px){.admin-shell-active .admin-workspace>.admin-navigation{top:87px;max-height:calc(100dvh - 100px)}}
+.admin-workspace .admin-catalog-heading h2{color:var(--store-ink)}
